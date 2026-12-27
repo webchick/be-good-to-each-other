@@ -6,8 +6,9 @@ import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
+import { BURST, cell } from './public/engine.js';
 
-const MAX_SEATS = 4, MAX_LEVEL = 20;
+const MAX_SEATS = 4;
 const MAX_ROOMS = 1000;
 const MAX_REMEMBERED = 20; // departed players per room
 const READY_MS = 30_000;
@@ -16,35 +17,66 @@ const EMPTY_ROOM_MS = 5 * 60_000;
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // no vowels, no accidental words
 
 const FILES = {
-  '/': ['public/index.html', 'text/html; charset=utf-8'],
   '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
   '/client.js': ['public/client.js', 'text/javascript; charset=utf-8'],
   '/engine.js': ['public/engine.js', 'text/javascript; charset=utf-8'],
   '/render.js': ['public/render.js', 'text/javascript; charset=utf-8'],
-  '/icon.svg': ['assets/icon.svg', 'image/svg+xml'],
+};
+const EDITION_FILES = {
+  'rules.js': 'text/javascript; charset=utf-8',
+  'look.js': 'text/javascript; charset=utf-8',
+  'words.js': 'text/javascript; charset=utf-8',
+  'skin.css': 'text/css; charset=utf-8',
+  'icon.svg': 'image/svg+xml',
 };
 
+/** An edition is a folder in editions/ holding its rules, art, words and colours. */
+async function loadEdition(name) {
+  if (!/^[a-z]+$/.test(name)) throw new Error(`Not an edition name: ${name}`);
+  const [rules, words] = await Promise.all(
+    ['rules', 'words'].map(async (file) => (await import(`./editions/${name}/${file}.js`)).default),
+  );
+  const files = { ...FILES };
+  for (const [file, type] of Object.entries(EDITION_FILES)) files[`/edition/${file}`] = [`editions/${name}/${file}`, type];
+  return { rules, words, files };
+}
+
+/** index.html with the edition's {{words}} filled in. */
+async function renderPage({ rules, words }) {
+  const html = await readFile(new URL('public/index.html', import.meta.url), 'utf8');
+  const values = { ...words, maxLevel: rules.maxLevel };
+  return html.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+    if (!(key in values)) throw new Error(`index.html needs a word this edition lacks: ${key}`);
+    return values[key];
+  });
+}
+
+// Cells are packed as characters from '0' (empty) to the last kind and colour.
+const BOARD_CHARACTERS = new RegExp(`^[0-${String.fromCharCode(48 + cell(BURST, 2))}]*$`);
 const isInt = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
 const isColors = (list, lo, hi) =>
   Array.isArray(list) && isInt(list.length, lo, hi) && list.every((c) => isInt(c, 0, 2));
 const cleanName = (name) =>
   typeof name === 'string' ? name.replace(/\p{C}/gu, '').trim().slice(0, 14) : '';
 
-function cleanSnapshot(s) {
-  if (typeof s?.board !== 'string' || !/^[0-E]{128}$/.test(s.board)) return null;
+function cleanSnapshot(s, rules) {
+  const { width, height } = rules;
+  if (typeof s?.board !== 'string' || s.board.length !== width * height) return null;
+  if (!BOARD_CHARACTERS.test(s.board)) return null;
   const piece = s.piece ?? null;
   if (piece !== null) {
     if (!Array.isArray(piece) || piece.length !== 5) return null;
     const [x, y, o, a, b] = piece;
-    if (!isInt(x, 0, 7) || !isInt(y, 0, 15) || !isInt(o, 0, 3) || !isColors([a, b], 2, 2)) return null;
+    if (!isInt(x, 0, width - 1) || !isInt(y, 0, height - 1) || !isInt(o, 0, 3) || !isColors([a, b], 2, 2)) return null;
   }
-  if (!isColors(s.next, 2, 2) || !isInt(s.germs, 0, 84) || !isInt(s.pending, 0, 999)) return null;
+  if (!isColors(s.next, 2, 2) || !isInt(s.germs, 0, rules.germs(rules.maxLevel)) || !isInt(s.pending, 0, 999)) return null;
   return { board: s.board, piece, next: s.next, germs: s.germs, pending: s.pending };
 }
 
 class Room {
-  constructor(code, solo, readyMs, decideMs) {
+  constructor(code, { rules, solo, readyMs, decideMs }) {
     this.code = code;
+    this.rules = rules;
     this.solo = solo; // may start with one player; friends can still join
     this.readyMs = readyMs;
     this.decideMs = decideMs;
@@ -82,7 +114,7 @@ class Room {
     if (this.seats.length >= MAX_SEATS) return;
     const id = this.nextSeat++;
     const seat = {
-      id, owner, name: `Player ${id}`, level: 5, speed: 1, faster: true, rain: true,
+      id, owner, name: `Player ${id}`, level: this.rules.defaultLevel, speed: 1, faster: true, rain: true,
       ready: false, status: 'waiting', place: null, wins, germs: null, rained: 0,
     };
     this.seats.push(seat);
@@ -94,7 +126,7 @@ class Room {
     if (cleanName(prefs.name)) seat.name = cleanName(prefs.name);
     // The rest is fixed while this seat is mid-round.
     if (seat.status === 'playing' || seat.status === 'deciding') return;
-    if (isInt(prefs.level, 0, MAX_LEVEL)) seat.level = prefs.level;
+    if (isInt(prefs.level, 0, this.rules.maxLevel)) seat.level = prefs.level;
     if (isInt(prefs.speed, 0, 2)) seat.speed = prefs.speed;
     if (typeof prefs.faster === 'boolean') seat.faster = prefs.faster;
     if (typeof prefs.rain === 'boolean') seat.rain = prefs.rain;
@@ -133,7 +165,7 @@ class Room {
     this.finishers = 0;
     for (const s of this.seats) {
       Object.assign(s, s.ready
-        ? { status: 'playing', germs: 4 * (s.level + 1), rained: 0 }
+        ? { status: 'playing', germs: this.rules.germs(s.level), rained: 0 }
         : { status: 'waiting', germs: null });
       s.ready = false;
       s.place = null;
@@ -209,18 +241,21 @@ class Room {
   }
 }
 
-export function createGameServer({ readyMs = READY_MS, decideMs = DECIDE_MS } = {}) {
+export async function createGameServer({ edition = 'pills', readyMs = READY_MS, decideMs = DECIDE_MS } = {}) {
+  const { rules, words, files } = await loadEdition(edition);
+  await renderPage({ rules, words }); // fail now, not on the first visit, if a word is missing
   const rooms = new Map();
   let nextSocket = 1;
 
   const http = createServer(async (req, res) => {
-    const file = FILES[req.url.split('?')[0]];
+    const path = req.url.split('?')[0];
+    const file = path === '/' ? [null, 'text/html; charset=utf-8'] : Object.hasOwn(files, path) && files[path];
     if (!file || (req.method !== 'GET' && req.method !== 'HEAD')) {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
       return;
     }
     try {
-      const body = await readFile(new URL(file[0], import.meta.url));
+      const body = path === '/' ? await renderPage({ rules, words }) : await readFile(new URL(file[0], import.meta.url));
       res.writeHead(200, { 'content-type': file[1], 'cache-control': 'no-cache' }).end(body);
     } catch {
       res.writeHead(500).end();
@@ -244,7 +279,7 @@ export function createGameServer({ readyMs = READY_MS, decideMs = DECIDE_MS } = 
       if (!mayCreate) return socket.send(JSON.stringify({ t: 'error', message: `There's no room called ${code.slice(0, 8)}. Check the code, or start a new room.` }));
       if (rooms.size >= MAX_ROOMS) return socket.send(JSON.stringify({ t: 'error', message: 'The server is full. Try again in a few minutes.' }));
       code ??= newCode();
-      room = new Room(code, message.solo === true, readyMs, decideMs);
+      room = new Room(code, { rules, solo: message.solo === true, readyMs, decideMs });
       rooms.set(code, room);
     }
     if (room.seats.length >= MAX_SEATS) return socket.send(JSON.stringify({ t: 'error', message: `Room ${code} already has four players.` }));
@@ -289,7 +324,7 @@ export function createGameServer({ readyMs = READY_MS, decideMs = DECIDE_MS } = 
     } else if (seat.status !== 'playing') {
       return;
     } else if (message.t === 'board') {
-      const snapshot = cleanSnapshot(message.snapshot);
+      const snapshot = cleanSnapshot(message.snapshot, rules);
       if (!snapshot) return;
       seat.germs = snapshot.germs;
       const text = JSON.stringify({ t: 'board', seat: seat.id, snapshot });
@@ -333,8 +368,10 @@ export function createGameServer({ readyMs = READY_MS, decideMs = DECIDE_MS } = 
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
-  createGameServer().http.listen(port, () => {
-    console.log(`Be Good to Each Other is running at http://localhost:${port}`);
+  const edition = process.env.EDITION || 'pills';
+  const { http } = await createGameServer({ edition });
+  http.listen(port, () => {
+    console.log(`Be Good to Each Other (${edition}) is running at http://localhost:${port}`);
     for (const nets of Object.values(networkInterfaces())) {
       for (const net of nets) {
         if (net.family === 'IPv4' && !net.internal) console.log(`  on your network: http://${net.address}:${port}`);

@@ -1,4 +1,4 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="editions/pills/icon.svg" width="64" height="64" alt="">
 
 # Be Good to Each Other
 

@@ -1,6 +1,9 @@
-import { Bottle, TICKS_PER_SECOND, germCount } from './engine.js';
+import { TICKS_PER_SECOND, createEngine } from './engine.js';
+import rules from './edition/rules.js';
+import words from './edition/words.js';
 import { drawBottle, drawNext, drawParty } from './render.js';
 
+const { Bottle } = createEngine(rules);
 const $ = (id) => document.getElementById(id);
 const STEP = 1000 / TICKS_PER_SECOND;
 const SHOWER_MS = 900;
@@ -259,7 +262,7 @@ function updateLastStand(before) {
   const resumed = room.seats.find((s) => s.status === 'playing' && was(s) === 'deciding');
   if (resumed) {
     startAt = performance.now() + 2000;
-    $('feed').textContent = resumed.owner === me ? 'You won! Now finish that bottle.' : `${resumed.name} won and is playing on.`;
+    $('feed').textContent = resumed.owner === me ? `You won! Now finish that ${words.bottle}.` : `${resumed.name} won and is playing on.`;
   }
   if (deciding?.owner === me) {
     $('decide').querySelector('h2').textContent = `${deciding.name} wins!`;
@@ -282,11 +285,11 @@ function updateResults(before) {
     const solo = room.starters === 1;
     const allClear = played.every((s) => s.status === 'cleared');
     if (solo) {
-      return allClear ? showResults('You did it!', 'Every last germ is gone.', [], true)
-        : showResults('So close!', `Just ${played[0].germs} ${played[0].germs === 1 ? 'germ' : 'germs'} left.`, [], false);
+      return allClear ? showResults('You did it!', words.allClear, [], true)
+        : showResults('So close!', `Just ${played[0].germs} ${played[0].germs === 1 ? words.germ : words.germs} left.`, [], false);
     }
     const order = played.sort((a, b) => (a.place ?? 9) - (b.place ?? 9) || a.germs - b.germs);
-    return showResults(winner ? `${name} won!` : 'Round over', allClear ? 'And everyone cleared their bottle!' : '', order, Boolean(winner));
+    return showResults(winner ? `${name} won!` : 'Round over', allClear ? `And everyone cleared their ${words.bottle}!` : '', order, Boolean(winner));
   }
   // Won while others play on. Don't cover the screen if one of them is on this device.
   const justWon = youWon && winning.status === 'cleared' && before.seats.find((s) => s.id === winner.id)?.status === 'playing';
@@ -334,9 +337,9 @@ $('zoom').addEventListener('close', () => { zoomed = null; });
 function roundSummary() {
   const survivor = room.seats.find((s) => s.status === 'survived');
   if (survivor) return `${survivor.name} is the last one standing and wins!`;
-  if (room.starters === 1 && room.seats.length) return room.seats[0].status === 'cleared' ? 'You cleared every germ!' : 'So close. Have another go?';
+  if (room.starters === 1 && room.seats.length) return room.seats[0].status === 'cleared' ? `You cleared every ${words.germ}!` : 'So close. Have another go?';
   const { winner } = room;
-  if (room.seats.length > 1 && room.seats.every((s) => s.status === 'cleared')) return `Everyone cleared their bottle! ${winner?.name ?? ''} was first.`;
+  if (room.seats.length > 1 && room.seats.every((s) => s.status === 'cleared')) return `Everyone cleared their ${words.bottle}! ${winner?.name ?? ''} was first.`;
   return winner ? `${winner.name} wins the round.` : 'Nobody cleared it this time.';
 }
 
@@ -408,7 +411,7 @@ function renderSeats() {
     fields.speed.value = seat.speed;
     fields.faster.checked = seat.faster;
     fields.rain.value = seat.rain ? 'yes' : 'no';
-    q('output').textContent = germCount(seat.level);
+    q('output').textContent = rules.germs(seat.level);
     q('.remove').hidden = mine.length < 2;
   }
   renderEmpty(list);
@@ -436,7 +439,7 @@ function noteFor(seat, now) {
   if (seat.status === 'waiting' || room.phase === 'lobby') {
     const speed = ['Slow', 'Medium', 'Fast'][seat.speed];
     const state = room.phase === 'playing' ? 'Joins next round' : seat.ready ? 'Ready!' : 'Getting ready…';
-    return [resultText(seat), `${germCount(seat.level)} germs, ${speed.toLowerCase()}${seat.faster ? ', speeds up' : ''}`, state].filter(Boolean).join('\n\n');
+    return [resultText(seat), `${rules.germs(seat.level)} ${words.germs}, ${speed.toLowerCase()}${seat.faster ? ', speeds up' : ''}`, state].filter(Boolean).join('\n\n');
   }
   if (seat.status !== 'playing') return resultText(seat);
   if (room.paused) return 'Paused';
@@ -553,7 +556,7 @@ function draw() {
     const wet = (now - (showers.get(seat.id) ?? -Infinity)) / SHOWER_MS;
     drawBottle(el.querySelector('.board'), snapshot, { time, rain: wet < 1 && !calm.matches ? wet : null });
     drawNext(el.querySelector('.next'), seat.status === 'playing' ? snapshot?.next : null);
-    const germs = String(seat.status === 'playing' ? snapshot?.germs ?? seat.germs : seat.germs ?? germCount(seat.level));
+    const germs = String(seat.status === 'playing' ? snapshot?.germs ?? seat.germs : seat.germs ?? rules.germs(seat.level));
     const left = lobbyEnds === null ? null : Math.max(0, Math.ceil((lobbyEnds - now) / 1000));
     const label = seat.ready ? (left === null ? 'Ready! (tap to undo)' : `Ready! Starting in ${left}`)
       : left === null ? "I'm ready" : `I'm ready (${left}s left)`;

@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  Bottle, W, H, MAX_LEVEL, GERM, SINGLE, LEFT, RIGHT, TOP, BOTTOM,
-  cell, colorOf, dropOnce, findRuns, germCount, kindOf, makeBoard, rng, unpackBoard,
+  GERM, SINGLE, LEFT, RIGHT, TOP, BOTTOM,
+  cell, colorOf, createEngine, kindOf, rng, unpackBoard,
 } from '../public/engine.js';
+import rules from '../editions/pills/rules.js';
 
+const { Bottle, W, H, dropOnce, findRuns, makeBoard } = createEngine(rules);
 const at = (x, y) => y * W + x;
 const empty = () => new Array(W * H).fill(0);
 
@@ -20,10 +22,10 @@ function run(b, until, limit = 5000) {
 }
 
 test('every level has the right germs and no starting matches', () => {
-  for (let level = 0; level <= MAX_LEVEL; level++) {
+  for (let level = 0; level <= rules.maxLevel; level++) {
     for (let seed = 0; seed < 20; seed++) {
       const board = makeBoard(level, rng(seed));
-      assert.equal(board.filter(Boolean).length, germCount(level));
+      assert.equal(board.filter(Boolean).length, rules.germs(level));
       assert.equal(findRuns(board).length, 0);
     }
   }

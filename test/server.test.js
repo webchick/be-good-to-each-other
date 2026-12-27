@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import WebSocket from 'ws';
 import { createGameServer } from '../server.js';
-import { Bottle } from '../public/engine.js';
+import { createEngine } from '../public/engine.js';
+import rules from '../editions/pills/rules.js';
+
+const { Bottle } = createEngine(rules);
 
 let app, port;
 before(async () => {
-  app = createGameServer({ readyMs: 300, decideMs: 300 });
+  app = await createGameServer({ readyMs: 300, decideMs: 300 });
   app.http.listen(0);
   await once(app.http, 'listening');
   port = app.http.address().port;
