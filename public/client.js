@@ -320,7 +320,15 @@ function showResults(title, detail, order, party, button = 'Next round') {
 }
 $('results').querySelector('button').addEventListener('click', () => $('results').close());
 
-$('helping').querySelector('button').addEventListener('click', () => $('helping').close());
+// Panels close with their X, their main button, Escape, or a click outside.
+for (const panel of [$('helping'), $('challenges')]) {
+  for (const button of panel.querySelectorAll('button')) button.addEventListener('click', () => panel.close());
+  panel.addEventListener('click', (e) => {
+    const box = panel.getBoundingClientRect();
+    const inside = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+    if (e.target === panel && !inside) panel.close();
+  });
+}
 for (const button of document.querySelectorAll('.help')) button.addEventListener('click', () => $('helping').showModal());
 
 // One panel explains the challenges and sets them for whichever player opened it.
@@ -337,7 +345,6 @@ for (const input of challengeInputs) {
     send({ t: 'set', seat: challenger, prefs: { challenges: challengeInputs.filter((i) => i.checked).map((i) => i.value) } });
   });
 }
-$('challenges').querySelector('button').addEventListener('click', () => $('challenges').close());
 
 const inRound = (seat) => seat?.status === 'playing' || seat?.status === 'deciding';
 const canWatch = (seat) => inRound(seat) && seat.owner !== me && !mySeats().some(inRound);

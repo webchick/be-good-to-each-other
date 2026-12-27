@@ -98,6 +98,7 @@
     <button type="button" id="finish"></button>
   </dialog>
   <dialog id="helping" aria-labelledby="helping-title">
+    <button type="button" class="x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div>
       <h2 id="helping-title" tabindex="-1" autofocus>How to play</h2>
       <ul>
@@ -121,7 +122,8 @@
     <button type="button" class="primary">Got it</button>
   </dialog>
   <dialog id="challenges" aria-labelledby="challenges-title">
-    <h2 id="challenges-title">Challenge modes</h2>
+    <button type="button" class="x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <h2 id="challenges-title" tabindex="-1" autofocus>Challenge modes</h2>
     <p>Optional twists, just for <span id="challenger"></span>. Turn on any you like.</p>
     <div>{{challengeSwitches}}</div>
     <button type="button" class="primary">Done</button>
