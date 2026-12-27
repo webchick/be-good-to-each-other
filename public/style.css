@@ -240,8 +240,10 @@ dialog button:not(.primary) { background: var(--sky); }
 
 #touch { display: none; }
 @media (pointer: coarse) {
-  .playing #touch { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .playing #touch { display: grid; grid-template-columns: 1fr 1fr 76px 1fr 1fr; gap: .5rem; touch-action: none; user-select: none; -webkit-user-select: none; }
   #touch button { padding: 0; height: 60px; font-size: 1.4rem; border-radius: 16px; touch-action: none; }
+  /* On its own, so a thumb going left or right can't drop the piece by mistake. */
+  #touch [data-action=down] { margin-inline: 14px; }
   #touch button:active { background: var(--sun); color: var(--on-sun); }
   #touch, #touch button { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   .keys, .keyboard, .bar .help { display: none; }
@@ -283,9 +285,10 @@ dialog button:not(.primary) { background: var(--sky); }
 @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
   .playing #touch {
     position: fixed; inset: auto max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
-    grid-template-columns: repeat(3, 56px) 1fr repeat(2, 56px); pointer-events: none;
+    grid-template-columns: 56px 56px 76px 1fr 56px 56px; pointer-events: none;
   }
   #touch button { pointer-events: auto; }
+  #touch [data-action=down] { margin-inline: 20px 0; }
   #touch [data-action=ccw] { grid-column: 5; }
   .playing #seats { display: flex; flex-wrap: nowrap; align-items: end; }
   .playing .seat.mine { width: clamp(100px, (100dvh - 155px - var(--extra)) * var(--ratio), 180px); }
