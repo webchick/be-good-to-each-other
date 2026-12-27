@@ -46,7 +46,7 @@
         <ul>
           <li>{{ruleMatch}}</li>
           <li>{{ruleFall}}</li>
-          <li>{{ruleWin}}</li>
+          <li>{{ruleWin}}</li>{{extraRules}}
         </ul>
         <div class="keyboard">
           <p><kbd>←</kbd> <kbd>→</kbd> move, <kbd>↓</kbd> drop faster, <kbd>↑</kbd> or <kbd>/</kbd> turn, <kbd>Esc</kbd> pause</p>
@@ -107,6 +107,7 @@
   <dialog id="zoom" aria-labelledby="zoom-name">
     <header><h2 id="zoom-name"></h2><span class="germs"><b></b> {{germs}}</span></header>
     <span class="neck"><canvas class="next"></canvas></span>
+    <p class="wind" hidden></p>
     <div class="glass"><canvas class="board"></canvas></div>
     <button type="button" id="unzoom">Close</button>
   </dialog>
@@ -120,6 +121,7 @@
         <span class="neck"><canvas class="next"></canvas></span>
         <span class="germs"><b></b> {{germs}}</span>
       </div>
+      <p class="wind" hidden></p>
       <div class="glass">
         <canvas class="board"></canvas>
         <div class="note" hidden></div>

@@ -5,6 +5,8 @@
   --cloud: #f6fafc;
   --sun: #ffcb3d;
   --rim: #f6fafc;
+  --ratio: .5;     /* board width divided by height */
+  --extra: 0px;    /* height an edition adds around the board */
   color-scheme: light;
   font: 500 16px/1.45 ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif;
   color: var(--ink);
@@ -52,11 +54,11 @@ kbd { display: inline-block; min-width: 1.8em; padding: 0 .4em; border-radius: 6
 .weather-help { display: grid; grid-template-columns: auto 1fr; gap: .7rem 1.1rem; max-width: 40rem; align-items: center; }
 .weather-help dt { display: flex; align-items: center; gap: .5rem; font-weight: 800; }
 .weather-help svg { width: 42px; height: 35px; }
-.demo { width: min(300px, 38vh); }
+.demo { width: calc(min(600px, 76vh) * var(--ratio)); }
 
 /* Bottles */
 .glass {
-  position: relative; aspect-ratio: 1 / 2; overflow: hidden;
+  position: relative; aspect-ratio: var(--ratio); overflow: hidden;
   background: var(--ink); border: 6px solid var(--rim); border-radius: 26px 26px 18px 18px; box-sizing: content-box;
 }
 .glass canvas { display: block; width: 100%; height: 100%; }
@@ -67,7 +69,7 @@ kbd { display: inline-block; min-width: 1.8em; padding: 0 .4em; border-radius: 6
 #feed { flex: 1; min-width: 12rem; text-align: center; font-weight: 700; }
 #seats { flex: 1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 1rem 2rem; }
 
-.seat { width: clamp(212px, min(21vw, (100dvh - 232px) / 2), 380px); }
+.seat { width: clamp(424px * var(--ratio), min(21vw, (100dvh - 232px - var(--extra)) * var(--ratio)), 760px * var(--ratio)); }
 .seat > header { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
 .name { font-size: 1.2rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seat:not(.mine) .name { color: var(--ink-soft); }
@@ -81,6 +83,8 @@ kbd { display: inline-block; min-width: 1.8em; padding: 0 .4em; border-radius: 6
 .next { display: block; width: 100%; height: 100%; }
 .germs { text-align: right; font-size: .85rem; line-height: 1.1; padding-bottom: 6px; }
 .germs b { display: block; font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.wind { height: 24px; margin-bottom: 6px; border-radius: 99px; text-align: center; font-size: .95rem; font-weight: 800; line-height: 24px; }
+.wind.soon { background: var(--sun); }
 .keys { margin-top: .35rem; min-height: 1.45em; text-align: center; font-size: .85rem; font-weight: 700; color: var(--ink-soft); }
 .seat.done .board { opacity: .3; }
 
@@ -130,7 +134,7 @@ dialog button:not(.primary) { background: var(--sky); }
 
 #decide p { margin-bottom: 1rem; }
 #decide button, #paused button { margin: .3rem .2rem; }
-#zoom { width: calc(min(100vw - 72px, (100dvh - 220px) / 2) + 44px); max-width: none; padding: 1rem 1rem 1.1rem; background: var(--sky); overflow: hidden; }
+#zoom { width: calc(min(100vw - 72px, (100dvh - 220px - var(--extra)) * var(--ratio)) + 44px); max-width: none; padding: 1rem 1rem 1.1rem; background: var(--sky); overflow: hidden; }
 #zoom header { display: flex; justify-content: space-between; align-items: end; }
 #zoom h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #zoom .neck { display: block; margin: -14px auto -6px; }
@@ -178,17 +182,17 @@ dialog button:not(.primary) { background: var(--sky); }
   .bar { gap: .4rem; font-size: .85rem; }
   .bar button { padding: .35rem .7rem; }
   #feed { order: 9; flex-basis: 100%; min-height: 1.45em; }
-  .seat { width: 230px; }
+  .seat { width: calc(460px * var(--ratio)); }
   .seat.mine { order: -1; }
   /* Mid-round: your own bottle large, everyone else small in a column beside it. */
   .playing .code, .playing #invite { display: none; }
   .playing #seats { display: grid; grid-auto-columns: auto; gap: .4rem .8rem; align-content: center; }
-  .playing .seat.mine { grid-area: 1 / 1 / span 3; width: clamp(120px, (100dvh - 275px) / 2, 100vw - 100px); }
+  .playing .seat.mine { grid-area: 1 / 1 / span 3; width: clamp(120px, (100dvh - 275px - var(--extra)) * var(--ratio), 100vw - 100px); }
   .playing .seat:not(.mine) { grid-column: 2; width: 48px; }
   .playing .shoulders { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .playing .neck { width: 64px; height: 36px; padding: 5px 4px; }
   .playing .weather svg { width: 34px; height: 28px; }
-  .playing .seat:not(.mine) .shoulders { display: none; }
+  .playing .seat:not(.mine) :is(.shoulders, .wind) { display: none; }
   .playing .seat:not(.mine) .name { font-size: .75rem; }
   .playing .seat:not(.mine) .wins { display: none; }
   .playing .seat:not(.mine) .glass { border-width: 3px; border-radius: 10px; }
@@ -205,7 +209,7 @@ dialog button:not(.primary) { background: var(--sky); }
   #touch button { pointer-events: auto; }
   #touch [data-action=ccw] { grid-column: 5; }
   .playing #seats { display: flex; flex-wrap: nowrap; align-items: end; }
-  .playing .seat.mine { width: clamp(100px, (100dvh - 155px) / 2, 180px); }
+  .playing .seat.mine { width: clamp(100px, (100dvh - 155px - var(--extra)) * var(--ratio), 180px); }
   .playing #feed { order: 0; flex-basis: 0; }
   .playing .weather { visibility: hidden; }
 }

@@ -13,6 +13,8 @@ const START = [15, 25, 31];
 export default {
   width: 8,
   height: 16,
+  linked: true, // the two halves of a capsule stay joined after landing
+  wind: null,
   maxLevel: 20,
   defaultLevel: 5,
   /** How many germs a level has, and how many rows from the bottom they may fill. */

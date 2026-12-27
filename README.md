@@ -48,9 +48,11 @@ Create a Web Service from this repo with build command `npm install` and start
 command `npm start`. Keep it to one instance: rooms live in memory, so a restart
 clears rooms and win counts.
 
-## Code
+## Two editions
 
-- `public/engine.js`: the rules, with no DOM or network
-- `public/client.js`, `public/render.js`: rooms, controls and drawing
-- `server.js`: static files, rooms, rain routing and results
-- `npm test`: rules and server tests
+- **Pill bottle** (`npm start`) is the one described above.
+- **Storm clouds** (`npm run start:clouds`) has kites, clouds, a wider sky and wind:
+  after every eighth pair, a gust pushes the top kite of each column one step.
+
+They share everything else. See [ARCHITECTURE.md](ARCHITECTURE.md) for how it all
+fits together, and `npm test` to check it.

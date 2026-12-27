@@ -68,6 +68,7 @@ for (const gesture of ['pointerup', 'touchend', 'keydown']) {
 }
 const sounds = {
   faster: () => [392, 523, 698].forEach((f, i) => tone(f, f, 0.08, 'square', i * 0.07)),
+  gust: () => [0, 0.12, 0.26].forEach((d, i) => tone(240 + i * 60, 520 + i * 90, 0.28, 'sine', d)),
   lock: () => tone(170, 110, 0.07),
   burst: (chain) => tone(420 + chain * 90, 700 + chain * 120, 0.16),
   rain: () => [0, 0.06, 0.13, 0.19].forEach((d, i) => tone(1100 - i * 130, 600 - i * 60, 0.09, 'sine', d)),
@@ -556,6 +557,7 @@ function draw() {
     const wet = (now - (showers.get(seat.id) ?? -Infinity)) / SHOWER_MS;
     drawBottle(el.querySelector('.board'), snapshot, { time, rain: wet < 1 && !calm.matches ? wet : null });
     drawNext(el.querySelector('.next'), seat.status === 'playing' ? snapshot?.next : null);
+    showWind(el.querySelector('.wind'), seat.status === 'playing' ? snapshot?.wind : null);
     const germs = String(seat.status === 'playing' ? snapshot?.germs ?? seat.germs : seat.germs ?? rules.germs(seat.level));
     const left = lobbyEnds === null ? null : Math.max(0, Math.ceil((lobbyEnds - now) / 1000));
     const label = seat.ready ? (left === null ? 'Ready! (tap to undo)' : `Ready! Starting in ${left}`)
@@ -571,6 +573,16 @@ function draw() {
     note.classList.toggle('count', /^\d$/.test(text));
   }
 }
+/** The forecast above a board, in editions that have wind. */
+function showWind(el, wind) {
+  el.hidden = !rules.wind;
+  if (el.hidden) return;
+  const [dir, wait] = wind ?? [];
+  const arrow = dir > 0 ? '→' : '←';
+  const text = !wind ? '' : wait === 0 ? `${arrow} Whoosh! ${arrow}` : wait === 1 ? `${arrow} Wind next! ${arrow}` : `${arrow} Wind in ${wait}`;
+  if (el.textContent !== text) el.textContent = text;
+  el.classList.toggle('soon', wait <= 2);
+}
 function drawZoom() {
   const seat = room?.seats.find((s) => s.id === zoomed);
   if (!seat) return;
@@ -580,6 +592,7 @@ function drawZoom() {
   zoom.querySelector('b').textContent = snapshot?.germs ?? seat.germs;
   drawBottle(zoom.querySelector('.board'), snapshot, { time: calm.matches ? 0 : performance.now() });
   drawNext(zoom.querySelector('.next'), snapshot?.next);
+  showWind(zoom.querySelector('.wind'), snapshot?.wind);
 }
 function frame() {
   advance();

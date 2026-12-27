@@ -11,7 +11,7 @@ export const colorOf = (c) => (c - 1) % 3;
 
 const SOFT_DROP = 2;
 const REPEAT_DELAY = 11, REPEAT_RATE = 4;
-const BURST_TICKS = 18, SETTLE_TICKS = 5;
+const BURST_TICKS = 18, SETTLE_TICKS = 5, GUST_TICKS = 40;
 
 export function rng(seed) {
   let s = seed >>> 0;
@@ -117,8 +117,30 @@ export function createEngine(rules) {
     return moved;
   }
 
+  /**
+   * Push the top piece of each column one step, if the space beside it is free. Pieces
+   * still joined, and anything under a germ, stay put. Whatever is now unsupported
+   * falls as usual.
+   */
+  function blow(board, dir) {
+    let moved = false;
+    // Start at the far side, so a piece can follow into space its neighbour just left.
+    for (let i = 0; i < W; i++) {
+      const x = dir > 0 ? W - 1 - i : i;
+      let y = 0;
+      while (y < H && !board[at(x, y)]) y++;
+      if (y === H || kindOf(board[at(x, y)]) !== SINGLE) continue;
+      const to = x + dir;
+      if (to < 0 || to >= W || board[at(to, y)]) continue;
+      board[at(to, y)] = board[at(x, y)];
+      board[at(x, y)] = 0;
+      moved = true;
+    }
+    return moved;
+  }
+
   class Bottle {
-    /** emit(name, detail) reports: faster, lock, burst, combo, rain, cleared, out. */
+    /** emit(name, detail) reports: faster, gust, lock, burst, combo, rain, cleared, out. */
     constructor({ seed, level = rules.defaultLevel, speed = 1, faster = true, emit = () => {} }) {
       this.emit = emit;
       this.speed = speed;
@@ -134,7 +156,11 @@ export function createEngine(rules) {
       this.timer = 0;
       this.combo = [];
       this.pending = [];
-      this.raining = false;
+      this.raining = false; // is what's falling now someone else's rain?
+      this.rained = false;  // at most one shower and one gust per turn
+      this.blown = false;
+      this.gusts = rng(seed ^ 0x817d); // the same wind for everyone in a round
+      this.windDir = this.turnWind();
       this.dropped = 0;
       this.over = null;
       this.piece = null;
@@ -147,8 +173,17 @@ export function createEngine(rules) {
       return { a: pick(), b: pick() };
     }
 
+    turnWind() {
+      return this.gusts() < 0.5 ? -1 : 1;
+    }
+
+    /** Pieces still to land before the next gust, counting this one. */
+    windIn() {
+      return rules.wind.every - ((this.dropped - 1) % rules.wind.every);
+    }
+
     spawn() {
-      this.raining = false;
+      this.raining = this.rained = this.blown = false;
       this.held.down = false; // a held soft drop must not carry into the next capsule
       this.timer = 0;
       if (this.board[at(NECK, 0)] || this.board[at(NECK + 1, 0)]) return this.finish('out');
@@ -245,6 +280,13 @@ export function createEngine(rules) {
           this.board = this.board.map((c) => (c && kindOf(c) === BURST ? 0 : c));
           this.phase = 'settle';
         }
+      } else if (this.phase === 'gust') {
+        if (++this.timer >= GUST_TICKS) {
+          this.timer = 0;
+          blow(this.board, this.windDir);
+          this.windDir = this.turnWind();
+          this.phase = 'settle';
+        }
       } else if (++this.timer >= SETTLE_TICKS) {
         this.timer = 0;
         if (!dropOnce(this.board)) this.resolve();
@@ -255,11 +297,13 @@ export function createEngine(rules) {
       const cells = capsuleCells(this.piece);
       const cutOff = cells.some(([, y]) => y < 0);
       for (const [x, y, c] of cells) {
-        if (y >= 0) this.board[at(x, y)] = cutOff ? cell(SINGLE, colorOf(c)) : c;
+        if (y >= 0) this.board[at(x, y)] = cutOff || !rules.linked ? cell(SINGLE, colorOf(c)) : c;
       }
       this.piece = null;
       this.emit('lock');
-      this.resolve();
+      if (rules.linked) return this.resolve();
+      this.phase = 'settle'; // each half finds its own footing before anything matches
+      this.timer = 0;
     }
 
     resolve() {
@@ -287,8 +331,21 @@ export function createEngine(rules) {
       // Matches made by someone else's rain don't rain back.
       if (this.combo.length >= 2 && !this.raining) this.emit('combo', this.combo.slice(0, 4));
       this.combo = [];
-      if (!this.pending.length || this.raining) return this.spawn();
-      this.raining = true;
+      this.raining = false;
+      if (this.pending.length && !this.rained) return this.shower();
+      if (rules.wind && !this.blown && this.dropped % rules.wind.every === 0) return this.gust();
+      this.spawn();
+    }
+
+    gust() {
+      this.blown = true;
+      this.phase = 'gust';
+      this.timer = 0;
+      this.emit('gust', this.windDir);
+    }
+
+    shower() {
+      this.raining = this.rained = true;
       const colors = this.pending.shift();
       const everyOther = Array.from({ length: Math.floor(W / 2) }, (_, i) => i * 2);
       const offset = Math.floor(this.weather() * 2);
@@ -310,9 +367,11 @@ export function createEngine(rules) {
         next: [this.next.a, this.next.b],
         germs: this.germs,
         pending: this.pending.length,
+        // Which way the wind will blow, and in how many pieces. 0 means it's blowing now.
+        ...(rules.wind && { wind: [this.windDir, this.phase === 'gust' ? 0 : this.windIn()] }),
       };
     }
   }
 
-  return { W, H, makeBoard, findRuns, dropOnce, Bottle };
+  return { W, H, makeBoard, findRuns, dropOnce, blow, Bottle };
 }

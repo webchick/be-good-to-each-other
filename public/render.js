@@ -31,6 +31,7 @@ export function drawBottle(canvas, snapshot, { time = 0, rain = null } = {}) {
     const [x, y, o, a, b] = snapshot.piece;
     for (const [cx, cy, c] of capsuleCells({ x, y, o, a, b })) drawCell(g, c, cx * s, cy * s, s, time);
   }
+  if (snapshot.wind?.[1] === 0 && time) drawGust(g, w, h, s, snapshot.wind[0], time);
   if (rain !== null) {
     g.strokeStyle = `rgba(190,225,255,${0.75 * (1 - rain)})`;
     g.lineWidth = s * 0.07;
@@ -43,6 +44,22 @@ export function drawBottle(canvas, snapshot, { time = 0, rain = null } = {}) {
       g.lineTo(x - s * 0.12, y + s * 0.75);
       g.stroke();
     }
+  }
+}
+
+function drawGust(g, w, h, s, dir, time) {
+  g.strokeStyle = 'rgba(255,255,255,.7)';
+  g.lineWidth = s * 0.07;
+  g.lineCap = 'round';
+  for (let i = 0; i < 12; i++) {
+    const length = s * (1.5 + (i % 3));
+    const along = (((i * 0.381966) % 1) + (time / 1000) * (1.6 + (i % 4) * 0.3)) % 1;
+    const x = dir > 0 ? along * (w + length) - length : w - along * (w + length);
+    const y = (((i * 0.618034) % 1) * 0.9 + 0.05) * h;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.bezierCurveTo(x + length * 0.3, y - s * 0.2, x + length * 0.7, y + s * 0.2, x + length, y);
+    g.stroke();
   }
 }
 

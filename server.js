@@ -70,7 +70,14 @@ function cleanSnapshot(s, rules) {
     if (!isInt(x, 0, width - 1) || !isInt(y, 0, height - 1) || !isInt(o, 0, 3) || !isColors([a, b], 2, 2)) return null;
   }
   if (!isColors(s.next, 2, 2) || !isInt(s.germs, 0, rules.germs(rules.maxLevel)) || !isInt(s.pending, 0, 999)) return null;
-  return { board: s.board, piece, next: s.next, germs: s.germs, pending: s.pending };
+  const snapshot = { board: s.board, piece, next: s.next, germs: s.germs, pending: s.pending };
+  if (rules.wind) {
+    if (!Array.isArray(s.wind) || s.wind.length !== 2) return null;
+    const [dir, wait] = s.wind;
+    if ((dir !== 1 && dir !== -1) || !isInt(wait, 0, rules.wind.every)) return null;
+    snapshot.wind = [dir, wait];
+  }
+  return snapshot;
 }
 
 class Room {

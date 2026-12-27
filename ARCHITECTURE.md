@@ -1,0 +1,156 @@
+# How it's built
+
+One Node process serves a web page and keeps everyone in a room in step over
+WebSockets. There is no database, no build step and no framework. The only
+dependency is `ws`.
+
+```
+  Ada's browser                 server.js                  Cy's browser
+ ┌───────────────┐        ┌───────────────────┐        ┌───────────────┐
+ │ plays Ada's   │ board  │ rooms and seats   │ board  │ draws Ada's   │
+ │ board with    │ combo  │ who rains on whom │ rain   │ board, plays  │
+ │ engine.js     │ end    │ winners, clocks   │ room   │ Cy's own      │
+ └───────────────┘ ─────> └───────────────────┘ ─────> └───────────────┘
+```
+
+**The main idea: each browser plays its own board, and the server referees the
+rest.** Your moves never wait for the network, so a slow connection only delays
+how you see other people. The price is that the server trusts what browsers
+report. That is fine among friends, but a public leaderboard would need the
+server to check each game.
+
+## The files
+
+| File | What it does |
+|---|---|
+| `server.js` | Serves the files. Runs rooms: seats, starting, pausing, rain, winners. |
+| `public/engine.js` | The game itself. No screen, no network. |
+| `public/client.js` | Connects the engine to the server, keys, touch, sound and page. |
+| `public/render.js` | Draws boards on canvas: what every edition shares. |
+| `public/index.html` | The page, with `{{words}}` the server fills in. |
+| `public/style.css` | Layout, with colors and board shape as variables. |
+| `editions/<name>/` | Everything that makes one version of the game look and play its own way. |
+| `test/` | `engine` and `server` for pills and rooms, `clouds` for storm clouds. |
+
+## Editions
+
+The same game comes in two versions. A server runs one of them, chosen by the
+`EDITION` environment variable.
+
+| | `pills` (default) | `clouds` |
+|---|---|---|
+| Run it | `npm start` | `npm run start:clouds` |
+| Board | 8 × 16 | 10 × 15 |
+| Pieces | Halves stay joined after landing | Kites separate on landing |
+| Speeds | The original NES table | Its own curve |
+| Wind | None | A gust after every eighth pair |
+| For | The family web version | The app |
+
+Each edition folder has five files:
+
+- `rules.js`: board size, levels, speeds, and which features are on
+- `look.js`: how to draw one cell, and the board's background
+- `words.js`: every phrase that differs
+- `skin.css`: changes to the shared stylesheet
+- `icon.svg`
+
+Two rules keep editions apart:
+
+- **A server only serves its own edition.** The storm cloud version contains none
+  of the pill version's art, words or rules, and a test checks that.
+- **Rooms never mix editions,** because each edition has its own server.
+
+Where should a change go? If both versions should get it, put it in `public/` or
+`server.js`. If it's about how one looks, reads or plays, put it in that
+edition. If only one needs new behavior, add it to `engine.js` behind a setting
+in `rules.js`, the way `wind` works.
+
+Shared code uses the first version's names: a *germ* is whatever you're
+clearing (a cloud, in storm clouds) and a *bottle* is one player's board.
+
+## The engine
+
+`createEngine(rules)` returns a `Bottle` class. A bottle is a small state machine
+that moves on by one tick, 60 times a second:
+
+```
+ fall ──lands──> settle ──> any lines? ──yes──> burst ──> settle ...
+  ^                              │ no
+  │                              v
+  └──── next piece <── gust <── rain        (each at most once a turn, if due)
+```
+
+- **The board** is a flat array. Each cell is one number holding its kind (germ,
+  single, half of a pair, bursting) and its color.
+- **Fairness comes from the seed.** The server sends one random seed per round, so
+  everyone gets the same pieces and the same wind.
+- **Events** (`combo`, `rain`, `gust`, `cleared`, `out` and so on) are how the
+  engine tells the client that something happened.
+- **`snapshot()`** is the small bundle other screens need to draw the board.
+
+Wind moves the top piece of each column one step if there's room, then things
+fall as usual. Lines it makes count toward a combo. Lines made by someone else's
+rain don't, so rain can't bounce back and forth.
+
+## A round, start to finish
+
+1. **Getting ready.** The round starts when everyone is ready. Once two are, the
+   rest have 30 seconds, then sit out. A solo room can start with one.
+2. **Playing.** Browsers send board snapshots, at most 20 a second. Clearing two or
+   more lines sends `combo`, and the server passes the rain to the next player who
+   has rain on, taking turns so nobody is singled out.
+3. **Finishing.** The first to clear wins. If everyone else is out first, the last
+   player wins and has 20 seconds to choose whether to play on.
+4. **Results.** When nobody is still playing, everyone sees the result and the room
+   goes back to getting ready.
+
+### Messages
+
+All are JSON with a `t` for type.
+
+| Browser to server | Meaning |
+|---|---|
+| `join` | Enter or create a room |
+| `add`, `remove` | Another player on this device |
+| `set` | Name, level, speed, rain, ready |
+| `board` | A snapshot of my board |
+| `combo` | I cleared two or more lines |
+| `end` | I cleared everything, or I'm out |
+| `decide` | Last one standing: play on, or stop |
+| `pause` | Pause or resume for everyone |
+
+| Server to browser | Meaning |
+|---|---|
+| `welcome` | Your connection's id |
+| `room` | The whole state of the room, sent on every change |
+| `start` | Begin, with this seed |
+| `board` | Someone else's snapshot |
+| `rain` | Who rained on whom, and the colors |
+| `error` | Couldn't join, and why |
+
+The server checks the shape and range of what it receives, and that a player only
+acts for their own seats.
+
+## When someone disconnects
+
+- The server pings every 10 seconds, so a sleeping laptop is noticed within about 20.
+- Their seat goes, and the round carries on without them.
+- The winner is remembered separately from the seats, so a winner who drops out has
+  still won.
+- The page keeps trying to reconnect. A private key held by each browser tab lets a
+  returning player get their win count back.
+- Rooms live in memory. An empty one is kept for 5 minutes. **Restarting or deploying
+  the server ends every round and clears win counts.** This is also why it must run
+  as a single instance.
+
+## Hosting
+
+The family version runs on Render, which deploys every push to `main`. Storm clouds
+would be a second Render service from this same repo, with `EDITION=clouds`. Both
+would then update together from one push.
+
+## Tests
+
+`npm test` runs everything in a few seconds. The engine tests include random play
+that checks the board never becomes inconsistent. The server tests start a real
+server and connect real sockets to it.

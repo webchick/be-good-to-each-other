@@ -1,0 +1,24 @@
+/* Changes to the shared stylesheet for the storm cloud edition: a dusk sky in a window. */
+:root {
+  --sky: #f6d9c6;
+  --ink: #2b2145;
+  --ink-soft: #5b4470;
+  --cloud: #fff8f1;
+  --sun: #ffc94a;
+  --rim: #fff8f1;
+  --ratio: calc(10 / 15);
+  --extra: 30px;
+}
+input::placeholder { color: #75627f; }
+:focus-visible { outline-color: #7a2f8f; }
+#error { color: #9a1035; }
+#home { max-width: 1160px; }
+.demo { width: min(330px, 45vh); }
+.how ul { margin-bottom: .6rem; }
+.glass { border-radius: 14px; }
+.neck { width: 84px; height: 42px; margin-bottom: 6px; padding: 4px 8px; border-width: 4px; border-bottom: 4px solid var(--rim); border-radius: 14px; }
+#zoom .neck { margin-bottom: 6px; }
+dialog::backdrop { background: rgb(43 33 69 / .6); }
+#results { background: rgb(43 33 69 / .9); }
+.switch input { background: #7c6a92; }
+.setup .remove { color: #f6d9c6; }

@@ -6,6 +6,7 @@ export default {
   ruleMatch: 'Line up four or more of a color, across or down. Germs and capsule halves both count.',
   ruleFall: 'Loose halves fall after a clear, and can set off another one.',
   ruleWin: "Clear every germ first, or be the last one standing, to win. If your bottle fills to the neck, you're out.",
+  extraRules: '',
   ruleRain: 'Clear two or more lines in one go and loose halves fall on another player. Theirs can fall on you.',
   ruleUmbrella: 'No rain in, no rain out. Just you and the germs. Everyone picks for themselves.',
   germ: 'germ',
