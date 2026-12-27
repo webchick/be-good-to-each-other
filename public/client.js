@@ -320,9 +320,8 @@ function showResults(title, detail, order, party, button = 'Next round') {
 }
 $('results').querySelector('button').addEventListener('click', () => $('results').close());
 
-$('helping').querySelector('div').append(...$('how').cloneNode(true).children);
 $('helping').querySelector('button').addEventListener('click', () => $('helping').close());
-$('help').addEventListener('click', () => $('helping').showModal());
+for (const button of document.querySelectorAll('.help')) button.addEventListener('click', () => $('helping').showModal());
 
 // One panel explains the challenges and sets them for whichever player opened it.
 let challenger = null; // seat id

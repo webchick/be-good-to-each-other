@@ -59,26 +59,7 @@
         </div>
         <p id="error" role="alert"></p>
       </form>
-      <section id="how" class="how">
-        <h2>How to play</h2>
-        <ul>
-          <li>{{ruleMatch}}</li>
-          <li>{{ruleFall}}</li>
-          <li>{{ruleWin}}</li>
-        </ul>
-        <div class="keyboard">
-          <p><kbd>←</kbd> <kbd>→</kbd> move, <kbd>↓</kbd> drop faster, <kbd>↑</kbd> or <kbd>/</kbd> turn, <kbd>Esc</kbd> pause</p>
-          <p>Sharing a keyboard? Player 2 uses <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> and turns with <kbd>W</kbd> or <kbd>Q</kbd>. Everyone's keys are shown under their {{bottle}}.</p>
-        </div>
-        <dl class="weather-help">
-          <dt><svg><use href="#cloud"/></svg>Rain</dt>
-          <dd>{{ruleRain}}</dd>
-          <dt><svg><use href="#umbrella"/></svg>Umbrella</dt>
-          <dd>{{ruleUmbrella}}</dd>
-        </dl>
-        <p class="challenge-help"><b>Challenge modes</b> are optional twists. Everyone picks for themselves.</p>
-        <dl class="weather-help">{{challengeHelp}}</dl>
-      </section>
+      <button type="button" class="help">How to play</button>
       <p class="source"><a href="https://github.com/webchick/be-good-to-each-other">Free and open source: get the code</a></p>
     </section>
     <div class="glass demo" aria-hidden="true"><canvas id="demo"></canvas></div>
@@ -89,7 +70,7 @@
       <p class="code">Room <strong id="room-code"></strong></p>
       <button type="button" id="invite">Copy invite link</button>
       <p id="feed" role="status"></p>
-      <button type="button" id="help">How to play</button>
+      <button type="button" class="help">How to play</button>
       <button type="button" id="pause">Pause</button>
       <button type="button" id="sound" aria-pressed="true">Sound on</button>
       <button type="button" class="theme" aria-label="Dark mode"><svg class="moon"><use href="#moon"/></svg><svg class="sun"><use href="#sun"/></svg></button>
@@ -116,7 +97,29 @@
     <button type="button" id="keep" class="primary">Keep playing</button>
     <button type="button" id="finish"></button>
   </dialog>
-  <dialog id="helping" aria-label="How to play"><div></div><button type="button" class="primary">Got it</button></dialog>
+  <dialog id="helping" aria-labelledby="helping-title">
+    <div>
+      <h2 id="helping-title" tabindex="-1" autofocus>How to play</h2>
+      <ul>
+        <li>{{ruleMatch}}</li>
+        <li>{{ruleFall}}</li>
+        <li>{{ruleWin}}</li>
+      </ul>
+      <div class="keyboard">
+        <p><kbd>←</kbd> <kbd>→</kbd> move, <kbd>↓</kbd> drop faster, <kbd>↑</kbd> or <kbd>/</kbd> turn, <kbd>Esc</kbd> pause</p>
+        <p>Sharing a keyboard? Player 2 uses <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> and turns with <kbd>W</kbd> or <kbd>Q</kbd>. Everyone's keys are shown under their {{bottle}}.</p>
+      </div>
+      <dl class="weather-help">
+        <dt><svg><use href="#cloud"/></svg>Rain</dt>
+        <dd>{{ruleRain}}</dd>
+        <dt><svg><use href="#umbrella"/></svg>Umbrella</dt>
+        <dd>{{ruleUmbrella}}</dd>
+      </dl>
+      <p class="challenge-help"><b>Challenge modes</b> are optional twists. Everyone picks for themselves.</p>
+      <dl class="weather-help">{{challengeHelp}}</dl>
+    </div>
+    <button type="button" class="primary">Got it</button>
+  </dialog>
   <dialog id="challenges" aria-labelledby="challenges-title">
     <h2 id="challenges-title">Challenge modes</h2>
     <p>Optional twists, just for <span id="challenger"></span>. Turn on any you like.</p>

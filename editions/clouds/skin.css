@@ -27,7 +27,6 @@
   --error: #ffa3b8;
 }
 .demo { width: min(330px, 45vh); }
-.how ul { margin-bottom: .6rem; }
 .glass { border-radius: 14px; }
 .neck { width: 84px; height: 42px; margin-bottom: 6px; padding: 4px 8px; border-width: 4px; border-bottom: 4px solid var(--rim); border-radius: 14px; }
 #zoom .neck { margin-bottom: 6px; }
