@@ -10,7 +10,7 @@ const { Bottle } = createEngine(rules);
 
 let app, port;
 before(async () => {
-  app = await createGameServer({ readyMs: 300, decideMs: 300 });
+  app = await createGameServer({ readyMs: 300, decideMs: 300, holdMs: 400 });
   app.http.listen(0);
   await once(app.http, 'listening');
   port = app.http.address().port;
@@ -283,4 +283,97 @@ test('each player picks their own challenges, before the round', async () => {
   a.send({ t: 'set', seat: 1, prefs: { challenges: ['wind', 'made-up', 'wind', 7] } });
   const set = await b.until(room((m) => m.seats[0].challenges.length));
   assert.deepEqual(set.seats.map((s) => s.challenges), [['wind'], []]);
+});
+
+const KEY = 'a-private-key-for-one-tab';
+/** Ada, with a private key, mid-round with a friend. */
+async function keyedGame() {
+  const a = await connect({ key: KEY, seats: [{ name: 'Ada' }] });
+  const { code } = await a.until(room());
+  const b = await connect({ room: code, seats: [{ name: 'Bo' }] });
+  await b.until(room());
+  a.send({ t: 'set', seat: 1, prefs: { ready: true } });
+  b.send({ t: 'set', seat: 2, prefs: { ready: true } });
+  await b.until((m) => m.t === 'start');
+  return { a, b, code };
+}
+
+test('a dropped player gets their seat back mid-round, with no ghost', async () => {
+  const { a, b, code } = await keyedGame();
+  a.socket.terminate();
+  const gone = await b.until(room((m) => m.seats[0].away));
+  assert.equal(gone.seats[0].status, 'playing');
+  const again = await connect({ room: code, rejoin: true, kept: true, key: KEY, seats: [{ id: 1, name: 'Ada' }] });
+  assert.equal((await again.until((m) => m.t === 'welcome')).resumed, true);
+  const back = await b.until(room((m) => !m.seats[0].away));
+  assert.deepEqual(back.seats.map((s) => [s.id, s.name, s.status]), [[1, 'Ada', 'playing'], [2, 'Bo', 'playing']]);
+  again.send({ t: 'end', seat: 1, how: 'cleared' });
+  assert.equal((await b.until(room((m) => m.winner))).winner.name, 'Ada');
+  await new Promise((resolve) => setTimeout(resolve, 500)); // the old hold must not remove them later
+  assert.equal(b.inbox.filter((m) => m.t === 'room').at(-1)?.seats.length ?? 2, 2);
+});
+
+test('coming back before the server notices the drop works too', async () => {
+  const { b, code } = await keyedGame();
+  const again = await connect({ room: code, rejoin: true, kept: true, key: KEY, seats: [{ id: 1 }] });
+  assert.equal((await again.until((m) => m.t === 'welcome')).resumed, true);
+  assert.equal((await again.until(room())).seats.length, 2);
+  await b.until(room((m) => m.seats.length === 2 && m.seats[0].status === 'playing'));
+});
+
+test('nobody else can claim a held seat, and it is given up after a while', async () => {
+  const { a, b, code } = await keyedGame();
+  a.socket.terminate();
+  await b.until(room((m) => m.seats[0].away));
+  const thief = await connect({ room: code, rejoin: true, kept: true, key: 'someone-elses-private-key', seats: [{ id: 1 }] });
+  assert.equal((await thief.until((m) => m.t === 'welcome')).resumed, undefined);
+  const left = await b.until(room((m) => !m.seats.some((s) => s.id === 1)));
+  assert.equal(left.winner.name, 'Bo');
+});
+
+test('leaving on purpose, or reloading, does not hold a seat', async () => {
+  const first = await keyedGame();
+  first.a.socket.close(1000);
+  await first.b.until(room((m) => m.seats.length === 1));
+  const second = await keyedGame();
+  second.a.socket.terminate();
+  await second.b.until(room((m) => m.seats[0].away));
+  await connect({ room: second.code, rejoin: true, key: KEY, seats: [{ name: 'Ada' }] });
+  const now = await second.b.until(room((m) => m.seats.some((s) => s.id === 3)));
+  assert.deepEqual(now.seats.map((s) => s.id), [2, 3]);
+});
+
+test('a solo game carries on after the server restarts', async () => {
+  const join = { room: 'QQQQ', rejoin: true, solo: true, key: KEY, seats: [{ id: 3, name: 'Ada', level: 5, speed: 2 }] };
+  const a = await connect({ ...join, round: { germs: 10, score: 4200 } });
+  assert.equal((await a.until((m) => m.t === 'welcome')).resumed, true);
+  const { phase, seats: [seat] } = await a.until(room());
+  assert.deepEqual([phase, seat.id, seat.status, seat.germs, seat.score, seat.speed], ['playing', 3, 'playing', 10, 4200, 2]);
+  a.send({ t: 'end', seat: 3, how: 'out' });
+  await a.until(room((m) => m.phase === 'lobby'));
+  const odd = await connect({ ...join, room: 'QQQZ', round: { germs: 999, score: 1 } });
+  assert.equal((await odd.until(room())).phase, 'lobby');
+});
+
+test('a page that lost its games starts fresh instead of resuming', async () => {
+  const { a, code } = await keyedGame();
+  a.socket.terminate();
+  const again = await connect({ room: code, rejoin: true, key: KEY, seats: [{ id: 1, name: 'Ada' }] });
+  assert.equal((await again.until((m) => m.t === 'welcome')).resumed, undefined);
+  assert.deepEqual((await again.until(room((m) => m.seats.length === 2))).seats.map((s) => s.id), [2, 3]);
+});
+
+test('a solo game can be picked up even after its place was given up', async () => {
+  const solo = { solo: true, key: KEY, seats: [{ name: 'Ada', level: 5 }] };
+  const a = await connect(solo);
+  const { code } = await a.until(room());
+  const friend = await connect({ room: code });
+  await friend.until(room());
+  a.socket.close(1000);
+  await friend.until(room((m) => m.seats.length === 1));
+  friend.socket.close(1000);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const back = await connect({ ...solo, room: code, rejoin: true, kept: true, seats: [{ id: 1, name: 'Ada', level: 5 }], round: { germs: 7, score: 500 } });
+  assert.equal((await back.until((m) => m.t === 'welcome')).resumed, true);
+  assert.equal((await back.until(room())).seats[0].germs, 7);
 });

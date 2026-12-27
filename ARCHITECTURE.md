@@ -185,14 +185,18 @@ acts for their own seats.
 ## When someone disconnects
 
 - The server pings every 10 seconds, so a sleeping laptop is noticed within about 20.
-- Their seat goes, and the round carries on without them.
+- **Mid-round, their place is held:** 30 seconds if others are playing, 5 minutes if
+  they're alone. Their page keeps the game paused, reconnects, and picks up where it
+  was. After that, or if they left on purpose, their seat goes and the round carries
+  on without them.
 - The winner is remembered separately from the seats, so a winner who drops out has
   still won.
 - The page keeps trying to reconnect. A private key held by each browser tab lets a
-  returning player get their win count back.
+  returning player get their seat and win count back.
 - Rooms live in memory. An empty one is kept for 5 minutes. **Restarting or deploying
-  the server ends every round and clears win counts.** High scores are safe. This is also why it must run
-  as a single instance.
+  the server ends rounds between several players and clears win counts.** Solo games
+  carry on, because the page has everything they need. High scores are safe. This is
+  also why it must run as a single instance.
 
 ## Hosting
 

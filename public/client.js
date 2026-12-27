@@ -30,6 +30,8 @@ const store = {
 };
 
 let socket, me, room, leaving = false;
+let online = false;
+let reclaiming = null; // my seats as they were when the connection dropped
 let startAt = 0;
 let decideEnds = null; // when the last one standing must have chosen
 let zoomed = null;     // seat id being watched up close
@@ -98,11 +100,17 @@ function connect(join) {
   socket.onclose = () => {
     if (leaving) return;
     if (!room) return showError("Can't reach the game server. Check that it's running, then try again.");
-    games.clear();
+    // Keep my games. They wait, paused, for the connection to come back.
+    online = false;
+    for (const bottle of games.values()) for (const action of ['left', 'right', 'down']) bottle.release(action);
     for (const id of ['paused', 'decide', 'zoom', 'results', 'helping', 'challenges', 'board']) if ($(id).open) $(id).close();
     if (!$('offline').open) $('offline').showModal();
     const seats = mySeats().length ? mySeats() : join.seats;
-    const again = { room: room.code, rejoin: true, solo: room.solo, seats };
+    reclaiming = seats;
+    const again = { room: room.code, rejoin: true, kept: true, solo: room.solo, seats };
+    const bottle = games.get(seats[0].id);
+    // Enough to carry on a solo game if the server itself was restarted.
+    if (bottle && seats.length === 1 && room.starters === 1 && seats[0].status === 'playing') again.round = { germs: bottle.germs, score: bottle.score };
     setTimeout(() => connect(again), 1500);
   };
 }
@@ -114,7 +122,11 @@ function receive(message) {
     goHome(message.message);
   } else if (message.t === 'welcome') {
     me = message.you;
+    online = true;
     if ($('offline').open) $('offline').close();
+    if (message.resumed) resumeGames();
+    else games.clear();
+    reclaiming = null;
   } else if (message.t === 'room') updateRoom(message);
   else if (message.t === 'start') startRound(message.seed);
   else if (message.t === 'scored') showRank(message);
@@ -124,6 +136,18 @@ function receive(message) {
     showers.set(message.to, performance.now());
     const name = (id) => room.seats.find((s) => s.id === id)?.name ?? 'Someone';
     flash(`${name(message.from)} rained on ${name(message.to)}`);
+  }
+}
+
+/** My seats are mine again. Tell the server anything it missed, then count back in. */
+function resumeGames() {
+  startAt = performance.now() + 3000;
+  lastSent.clear();
+  for (const { id, status } of reclaiming ?? []) {
+    if (status !== 'playing') continue;
+    const bottle = games.get(id);
+    if (bottle) share(id, bottle, true);
+    if (!bottle || bottle.over) send({ t: 'end', seat: id, how: bottle?.over ?? 'out' });
   }
 }
 
@@ -190,12 +214,12 @@ function goHome(error = '') {
   showError(error);
 }
 
-function enter(code, solo = false) {
+function enter(code, solo = false, rejoin = false) {
   const saved = store.get('seats', []);
   const seat = { ...saved[0], name: $('name').value };
   store.set('seats', [seat, ...saved.slice(1)]);
   showError('');
-  connect({ room: code, solo, seats: [seat] });
+  connect({ room: code, solo, rejoin, seats: [seat] });
 }
 
 $('join').addEventListener('submit', (e) => {
@@ -220,6 +244,7 @@ function updateRoom(next) {
   const wasPlaying = room?.phase === 'playing';
   room = next;
   if (sessionStorage.getItem('room') !== room.code) sessionStorage.setItem('room', room.code);
+  sessionStorage.setItem('solo', room.solo ? 'yes' : '');
   if (location.hash.slice(1) !== room.code) history.replaceState(null, '', `#${room.code}`);
   $('home').hidden = true;
   $('room').hidden = false;
@@ -547,6 +572,7 @@ function noteFor(seat, now) {
     const state = room.phase === 'playing' ? 'Joins next round' : seat.ready ? 'Ready!' : 'Getting ready…';
     return [resultText(seat), `${rules.germs(seat.level)} ${words.germs}, ${speed.toLowerCase()}${seat.faster ? ', speeds up' : ''}`, challengeNames(seat) && `Challenge: ${challengeNames(seat)}`, state].filter(Boolean).join('\n\n');
   }
+  if (seat.away) return 'Reconnecting…';
   if (seat.status !== 'playing') return resultText(seat);
   if (room.paused) return 'Paused';
   if (now < startAt) return String(Math.ceil((startAt - now) / 1000));
@@ -566,6 +592,7 @@ async function copy(button, link) {
 $('invite').addEventListener('click', () => copy($('invite'), location.href));
 $('leave').addEventListener('click', () => {
   leaving = true;
+  socket.close(1000); // a goodbye, so nobody waits for us
   sessionStorage.removeItem('room');
   location.href = location.pathname;
 });
@@ -607,7 +634,7 @@ $('stop').addEventListener('click', () => {
 /* ---------- Controls ---------- */
 
 const held = new Map(); // gamepad index -> actions held
-const running = (now = performance.now()) => room?.phase === 'playing' && !room.paused && now >= startAt;
+const running = (now = performance.now()) => online && room?.phase === 'playing' && !room.paused && now >= startAt;
 function control(player, action, down) {
   const seat = mySeats()[player];
   const bottle = games.get(seat?.id);
@@ -753,6 +780,6 @@ if (store.get('family')) {
 const linked = location.hash.slice(1).toUpperCase();
 if (linked) {
   $('code').value = linked;
-  if (sessionStorage.getItem('room') === linked) enter(linked); // a refresh, not a new visit
+  if (sessionStorage.getItem('room') === linked) enter(linked, sessionStorage.getItem('solo') === 'yes', true); // a refresh, not a new visit
 }
 addEventListener('hashchange', () => location.reload());

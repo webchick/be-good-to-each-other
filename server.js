@@ -17,6 +17,7 @@ const READY_MS = 30_000;
 const DECIDE_MS = 20_000;
 const MIN_ROUND_MS = 3000; // the countdown alone takes this long
 const EMPTY_ROOM_MS = 5 * 60_000;
+const HOLD_MS = 30_000; // how long a dropped player's round waits for them, when others are playing
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // no vowels, no accidental words
 
 const FILES = {
@@ -103,14 +104,21 @@ function cleanSnapshot(s, rules) {
   return snapshot;
 }
 
+/** What a page says about the solo round it still has: null unless it makes sense. */
+function cleanRound(round, seat, rules) {
+  if (!isInt(seat.level, 0, rules.maxLevel) || !isInt(round?.germs, 0, rules.germs(seat.level)) || !isInt(round.score, 0, 1e7)) return null;
+  return { germs: round.germs, score: round.score };
+}
+
 class Room {
-  constructor(code, { rules, solo, readyMs, decideMs, record }) {
+  constructor(code, { rules, solo, readyMs, decideMs, holdMs, record }) {
     this.record = record; // called with each seat as its round ends
     this.code = code;
     this.rules = rules;
     this.solo = solo; // may start with one player; friends can still join
     this.readyMs = readyMs;
     this.decideMs = decideMs;
+    this.holdMs = holdMs;
     this.clock = null; // running once enough players are ready but not all
     this.starters = 0;
     // Kept apart from the seats, so a winner who drops out has still won.
@@ -137,7 +145,7 @@ class Room {
       winner: this.winner, starters: this.starters,
       solo: this.solo, phase: this.phase, paused: this.paused,
       seats: this.seats.map(({ id, owner, name, level, speed, faster, rain, challenges, ready, status, place, wins, germs, score }) =>
-        ({ id, owner: owner.id, name, level, speed, faster, rain, challenges, ready, status, place, wins, germs, score })),
+        ({ id, owner: owner.id, away: Boolean(owner.hold), name, level, speed, faster, rain, challenges, ready, status, place, wins, germs, score })),
     });
   }
 
@@ -209,7 +217,7 @@ class Room {
 
   /** An umbrella keeps its owner dry, but their big clears still rain on others. */
   rain(from, colors) {
-    const targets = this.seats.filter((s) => s !== from && s.rain && s.status === 'playing');
+    const targets = this.seats.filter((s) => s !== from && s.rain && s.status === 'playing' && !s.owner.hold);
     if (!targets.length) return;
     const to = targets[from.rained++ % targets.length]; // take turns, so nobody is singled out
     this.send({ t: 'rain', from: from.id, to: to.id, colors });
@@ -262,7 +270,45 @@ class Room {
     this.sync();
   }
 
+  /** The connection dropped without a goodbye. Mid-round, keep their place for a while. */
+  drop(socket) {
+    const midRound = this.seats.some((s) => s.owner === socket && (s.status === 'playing' || s.status === 'deciding'));
+    // Someone else holding the same key means this player is already back.
+    const back = [...this.members].some((m) => m !== socket && m.key === socket.key);
+    if (!socket.key || !midRound || back) return this.leave(socket);
+    this.members.delete(socket);
+    if (!this.members.size) this.emptySince = Date.now();
+    this.paused = false;
+    // Playing alone keeps nobody waiting, so there's no hurry.
+    socket.hold = setTimeout(() => this.leave(socket), this.starters === 1 ? EMPTY_ROOM_MS : this.holdMs);
+    socket.hold.unref(); // don't keep a stopping server alive
+    this.sync();
+  }
+
+  /** Hand a returning player the seats they had. ids are the seats their page remembers. */
+  resume(socket, ids) {
+    const seat = this.seats.find((s) => s.owner !== socket && s.owner.key === socket.key && ids.includes(s.id));
+    if (!seat) return false;
+    const old = seat.owner;
+    clearTimeout(old.hold);
+    this.members.delete(old);
+    old.room = null; // the server may not have noticed yet that this one is dead
+    old.terminate();
+    for (const s of this.seats) if (s.owner === old) s.owner = socket;
+    this.members.add(socket);
+    return true;
+  }
+
+  /** A solo game outlives a server restart: the page still has it, so carry on from there. */
+  restoreSolo(seat, { germs, score }) {
+    this.phase = 'playing';
+    this.starters = 1;
+    this.startedAt = 0;
+    Object.assign(seat, { status: 'playing', germs, score });
+  }
+
   leave(socket) {
+    clearTimeout(socket.hold);
     this.members.delete(socket);
     if (socket.key) {
       this.pastWins.set(socket.key, this.seats.filter((s) => s.owner === socket).map((s) => s.wins));
@@ -276,7 +322,7 @@ class Room {
   }
 }
 
-export async function createGameServer({ edition = 'pills', readyMs = READY_MS, decideMs = DECIDE_MS, minRoundMs = MIN_ROUND_MS, familyKey, databaseUrl } = {}) {
+export async function createGameServer({ edition = 'pills', readyMs = READY_MS, decideMs = DECIDE_MS, minRoundMs = MIN_ROUND_MS, holdMs = HOLD_MS, familyKey, databaseUrl } = {}) {
   const { rules, words, files } = await loadEdition(edition);
   await renderPage({ rules, words }); // fail now, not on the first visit, if a word is missing
   const rooms = new Map();
@@ -337,26 +383,42 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
     if (socket.room) return;
     let code = typeof message.room === 'string' ? message.room.toUpperCase() : null;
     let room = code && rooms.get(code);
+    const claimed = Array.isArray(message.seats) ? message.seats.slice(0, MAX_SEATS) : [];
+    // The key is private to one browser tab, so only its owner can claim these seats and wins.
+    if (typeof message.key === 'string' && message.key.length >= 16 && message.key.length <= 64) socket.key = message.key;
+    socket.family = isFamily(message.family);
+    if (room && socket.key && message.rejoin === true) {
+      // kept: this page still has its games. Without them there's nothing to resume.
+      if (message.kept === true && room.resume(socket, claimed.map((s) => s?.id))) {
+        socket.room = room;
+        socket.send(JSON.stringify({ t: 'welcome', you: socket.id, resumed: true }));
+        return room.sync();
+      }
+      // They reloaded the page, so that round is gone. Don't leave its ghost behind.
+      for (const { owner } of [...room.seats]) if (owner.hold && owner.key === socket.key) room.leave(owner);
+    }
     // Rooms live in memory, so a reconnecting player may rebuild one after a restart.
     const mayCreate = !code || (message.rejoin === true && /^[A-Z]{4}$/.test(code));
+    // The room may be gone, or empty because its player was away too long.
+    const restoring = !room?.seats.length && message.rejoin === true && message.solo === true && claimed.length === 1
+      && isInt(claimed[0]?.id, 1, 1e6) && cleanRound(message.round, claimed[0], rules);
     if (!room) {
       if (!mayCreate) return socket.send(JSON.stringify({ t: 'error', message: `There's no room called ${code.slice(0, 8)}. Check the code, or start a new room.` }));
       if (rooms.size >= MAX_ROOMS) return socket.send(JSON.stringify({ t: 'error', message: 'The server is full. Try again in a few minutes.' }));
       code ??= newCode();
-      room = new Room(code, { rules, solo: message.solo === true, readyMs, decideMs, record });
+      room = new Room(code, { rules, solo: message.solo === true, readyMs, decideMs, holdMs, record });
       rooms.set(code, room);
     }
     if (room.seats.length >= MAX_SEATS) return socket.send(JSON.stringify({ t: 'error', message: `Room ${code} already has four players.` }));
     socket.room = room;
     room.members.add(socket);
-    socket.family = isFamily(message.family);
-    socket.send(JSON.stringify({ t: 'welcome', you: socket.id }));
-    const seats = Array.isArray(message.seats) && message.seats.length ? message.seats.slice(0, MAX_SEATS) : [{}];
-    // The key is private to one browser tab, so only its owner can claim these wins.
-    if (typeof message.key === 'string' && message.key.length >= 16 && message.key.length <= 64) socket.key = message.key;
+    socket.send(JSON.stringify({ t: 'welcome', you: socket.id, ...(restoring && { resumed: true }) }));
+    const seats = claimed.length ? claimed : [{}];
+    if (restoring) room.nextSeat = claimed[0].id;
     const wins = room.pastWins.get(socket.key) ?? [];
     room.pastWins.delete(socket.key);
     seats.forEach((prefs, i) => room.addSeat(socket, { ...prefs, ready: false }, wins[i]));
+    if (restoring) room.restoreSolo(room.seats[0], restoring);
     room.sync();
   }
 
@@ -410,7 +472,8 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
     socket.alive = true;
     socket.on('pong', () => { socket.alive = true; });
     socket.on('error', () => {}); // 'close' always follows
-    socket.on('close', () => socket.room?.leave(socket));
+    // Leaving and closing the page say goodbye (1000, 1001). A lost connection can't.
+    socket.on('close', (code) => (code === 1000 || code === 1001 ? socket.room?.leave(socket) : socket.room?.drop(socket)));
     socket.on('message', (data) => {
       let message;
       try { message = JSON.parse(data); } catch { return; }
