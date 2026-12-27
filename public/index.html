@@ -20,6 +20,9 @@
       <path fill="none" stroke="#14243a" stroke-width="3" stroke-linecap="round" d="M24 3v29a4 4 0 0 1-8 0"/>
       <path fill="#ffcb3d" stroke="#14243a" stroke-width="2.5" stroke-linejoin="round" d="M4 22a20 17 0 0 1 40 0q-5-4-10 0-5-4-10 0-5-4-10 0-5-4-10 0z"/>
     </symbol>
+    <symbol id="wind" viewBox="0 0 48 40">
+      <path fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" d="M4 15h24a6 6 0 1 0-6-6M4 23h34a6 6 0 1 1-6 6M4 31h14a4 4 0 1 1-4 4"/>
+    </symbol>
   </svg>
 
   <main id="home">
@@ -46,7 +49,7 @@
         <ul>
           <li>{{ruleMatch}}</li>
           <li>{{ruleFall}}</li>
-          <li>{{ruleWin}}</li>{{extraRules}}
+          <li>{{ruleWin}}</li>
         </ul>
         <div class="keyboard">
           <p><kbd>←</kbd> <kbd>→</kbd> move, <kbd>↓</kbd> drop faster, <kbd>↑</kbd> or <kbd>/</kbd> turn, <kbd>Esc</kbd> pause</p>
@@ -58,6 +61,8 @@
           <dt><svg><use href="#umbrella"/></svg>Umbrella</dt>
           <dd>{{ruleUmbrella}}</dd>
         </dl>
+        <p class="challenge-help"><b>Challenge modes</b> are optional twists. Everyone picks for themselves.</p>
+        <dl class="weather-help">{{challengeHelp}}</dl>
       </section>
       <p class="source"><a href="https://github.com/webchick/be-good-to-each-other">Free and open source: get the code</a></p>
     </section>
@@ -106,9 +111,9 @@
     </div>
   </dialog>
   <dialog id="zoom" aria-labelledby="zoom-name">
+    <p class="wind"></p>
     <header><h2 id="zoom-name"></h2><span class="germs"><b></b> {{germs}}</span></header>
     <span class="neck"><canvas class="next"></canvas></span>
-    <p class="wind" hidden></p>
     <div class="glass"><canvas class="board"></canvas></div>
     <button type="button" id="unzoom">Close</button>
   </dialog>
@@ -117,12 +122,12 @@
   <template id="seat">
     <article class="seat">
       <header><h2 class="name"></h2><span class="wins"></span></header>
+      <p class="wind"></p>
       <div class="shoulders">
         <span class="weather"><svg><use/></svg><span class="sr"></span></span>
         <span class="neck"><canvas class="next"></canvas></span>
         <span class="germs"><b></b> {{germs}}</span>
       </div>
-      <p class="wind" hidden></p>
       <div class="glass">
         <canvas class="board"></canvas>
         <div class="note" hidden></div>
@@ -142,6 +147,10 @@
             <label><input type="radio" name="rain" value="yes"><svg><use href="#cloud"/></svg>Rain</label>
             <label><input type="radio" name="rain" value="no"><svg><use href="#umbrella"/></svg>Umbrella</label>
           </fieldset>
+          <details class="challenges">
+            <summary>Challenge modes <span class="chosen"></span></summary>
+            {{challengeSwitches}}
+          </details>
           <button type="submit" class="primary ready"></button>
           <button type="button" class="remove">Remove player</button>
         </form>

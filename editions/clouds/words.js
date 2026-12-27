@@ -6,9 +6,11 @@ export default {
   ruleMatch: 'Line up four or more clouds or kites of a color, across or down.',
   ruleFall: 'Pairs of kites part ways when they land. Falling kites can set off another clear.',
   ruleWin: "Clear every cloud first, or be the last one standing, to win. If kites block the top, you're out.",
-  extraRules: '<li>After every eighth pair, wind pushes the top kite of each column one step. Watch the arrow!</li>',
   ruleRain: 'Clear two or more lines in one go and stray kites fall on another player. Theirs can fall on you.',
   ruleUmbrella: 'No rain in, no rain out. Just you and the clouds. Everyone picks for themselves.',
+  challenges: {
+    wind: 'Every eighth pair, a gust pushes the top kites one step.',
+  },
   germ: 'cloud',
   germs: 'clouds',
   germsLabel: 'Clouds',

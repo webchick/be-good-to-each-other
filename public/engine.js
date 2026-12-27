@@ -12,6 +12,7 @@ export const colorOf = (c) => (c - 1) % 3;
 const SOFT_DROP = 2;
 const REPEAT_DELAY = 11, REPEAT_RATE = 4;
 const BURST_TICKS = 18, SETTLE_TICKS = 5, GUST_TICKS = 40;
+export const PIECES_PER_GUST = 8;
 
 export function rng(seed) {
   let s = seed >>> 0;
@@ -141,11 +142,12 @@ export function createEngine(rules) {
 
   class Bottle {
     /** emit(name, detail) reports: faster, gust, lock, burst, combo, rain, cleared, out. */
-    constructor({ seed, level = rules.defaultLevel, speed = 1, faster = true, emit = () => {} }) {
+    constructor({ seed, level = rules.defaultLevel, speed = 1, faster = true, challenges = [], emit = () => {} }) {
       this.emit = emit;
       this.speed = speed;
       this.faster = faster; // speed up as the round goes on?
       this.speedups = 0;
+      this.challenges = new Set(challenges); // see challenges.js
       this.capsules = rng(seed); // same capsules for everyone in a round
       this.weather = rng(seed ^ 0x5eed);
       this.board = makeBoard(level, rng(seed + 1));
@@ -179,7 +181,7 @@ export function createEngine(rules) {
 
     /** Pieces still to land before the next gust, counting this one. */
     windIn() {
-      return rules.wind.every - ((this.dropped - 1) % rules.wind.every);
+      return PIECES_PER_GUST - ((this.dropped - 1) % PIECES_PER_GUST);
     }
 
     spawn() {
@@ -333,7 +335,7 @@ export function createEngine(rules) {
       this.combo = [];
       this.raining = false;
       if (this.pending.length && !this.rained) return this.shower();
-      if (rules.wind && !this.blown && this.dropped % rules.wind.every === 0) return this.gust();
+      if (this.challenges.has('wind') && !this.blown && this.dropped % PIECES_PER_GUST === 0) return this.gust();
       this.spawn();
     }
 
@@ -368,7 +370,7 @@ export function createEngine(rules) {
         germs: this.germs,
         pending: this.pending.length,
         // Which way the wind will blow, and in how many pieces. 0 means it's blowing now.
-        ...(rules.wind && { wind: [this.windDir, this.phase === 'gust' ? 0 : this.windIn()] }),
+        ...(this.challenges.has('wind') && { wind: [this.windDir, this.phase === 'gust' ? 0 : this.windIn()] }),
       };
     }
   }

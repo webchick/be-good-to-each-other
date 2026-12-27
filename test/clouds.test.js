@@ -77,7 +77,7 @@ test('a pair separates when it lands', () => {
 test('the forecast counts down, is the same for everyone, and comes true', () => {
   const gusts = [[], []];
   const games = gusts.map((log, i) => new Bottle({
-    seed: 11, level: i * 3, speed: i, emit: (name, dir) => { if (name === 'gust') log.push(dir); },
+    seed: 11, level: i * 3, speed: i, challenges: ['wind'], emit: (name, dir) => { if (name === 'gust') log.push(dir); },
   }));
   for (const b of games) {
     b.board = empty();
@@ -100,9 +100,17 @@ test('the forecast counts down, is the same for everyone, and comes true', () =>
   assert.deepEqual(gusts[0], gusts[1]);
 });
 
+test('without wind, nothing blows and there is no forecast', () => {
+  const events = [];
+  const b = new Bottle({ seed: 11, level: 0, emit: (name) => events.push(name) });
+  drop(b, 12);
+  assert.ok(b.dropped >= 9 && !events.includes('gust'));
+  assert.equal(b.snapshot().wind, undefined);
+});
+
 test('two lines made by the wind count as a combo', () => {
   const events = [];
-  const b = new Bottle({ seed: 1, level: 0, emit: (n, d) => events.push([n, d]) });
+  const b = new Bottle({ seed: 1, level: 0, challenges: ['wind'], emit: (n, d) => events.push([n, d]) });
   b.board = empty();
   b.board[at(0, 5)] = cell(GERM, 2);
   for (const y of [12, 13, 14]) {
@@ -123,7 +131,7 @@ test('two lines made by the wind count as a combo', () => {
 
 test('random play never loses track of the clouds', () => {
   for (let seed = 0; seed < 60; seed++) {
-    const b = new Bottle({ seed, level: seed % 16, speed: 2 });
+    const b = new Bottle({ seed, level: seed % 16, speed: 2, challenges: seed % 2 ? ['wind'] : [] });
     const random = rng(seed + 99);
     const actions = ['left', 'right', 'down', 'cw', 'ccw'];
     for (let i = 0; i < 20000 && !b.over; i++) {
@@ -170,12 +178,13 @@ test('the storm cloud server is all clouds, and plays by its own rules', async (
   say(sockets[0], { t: 'join' });
   const { code, seats } = await until((s, m) => m.t === 'room');
   assert.equal(seats[0].level, rules.defaultLevel);
+  assert.deepEqual(seats[0].challenges, []);
   say(sockets[1], { t: 'join', room: code });
   await until((s, m) => s === sockets[1] && m.t === 'room');
   say(sockets[0], { t: 'set', seat: 1, prefs: { ready: true } });
   say(sockets[1], { t: 'set', seat: 2, prefs: { ready: true } });
   await until((s, m) => m.t === 'start');
-  const snapshot = new Bottle({ seed: 3 }).snapshot();
+  const snapshot = new Bottle({ seed: 3, challenges: ['wind'] }).snapshot();
   say(sockets[0], { t: 'board', seat: 1, snapshot: { ...snapshot, wind: [2, 1] } });
   say(sockets[0], { t: 'board', seat: 1, snapshot });
   const got = await until((s, m) => s === sockets[1] && m.t === 'board');

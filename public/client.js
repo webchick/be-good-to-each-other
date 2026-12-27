@@ -1,4 +1,5 @@
 import { TICKS_PER_SECOND, createEngine } from './engine.js';
+import { CHALLENGES } from './challenges.js';
 import rules from './edition/rules.js';
 import words from './edition/words.js';
 import { drawBottle, drawNext, drawParty } from './render.js';
@@ -147,7 +148,7 @@ function startRound(seed) {
   $('feed').textContent = '';
   for (const seat of mySeats()) {
     const bottle = new Bottle({
-      seed, level: seat.level, speed: seat.speed, faster: seat.faster,
+      seed, level: seat.level, speed: seat.speed, faster: seat.faster, challenges: seat.challenges,
       emit(event, detail) {
         sounds[event]?.(detail);
         if (event === 'faster') flash(games.size > 1 ? `${seat.name} speeds up!` : 'Speeding up!');
@@ -225,6 +226,8 @@ function updateRoom(next) {
   const playing = room.phase === 'playing';
   // Someone sitting a round out keeps the lobby layout, with its settings form.
   document.body.classList.toggle('playing', playing && mySeats().some((s) => s.status !== 'waiting'));
+  // Room for the forecast, on every board so they stay lined up.
+  document.body.classList.toggle('windy', room.seats.some((s) => s.challenges.includes('wind')));
   const mineActive = mySeats().some((s) => s.status === 'playing');
   $('pause').hidden = !mineActive;
   if (playing && wasPaused && !room.paused) startAt = performance.now() + 2000;
@@ -246,7 +249,7 @@ function updateRoom(next) {
   const mine = mySeats();
   if (mine.length) {
     const saved = store.get('seats', []);
-    mine.forEach(({ name, level, speed, faster, rain }, i) => { saved[i] = { name, level, speed, faster, rain }; });
+    mine.forEach(({ name, level, speed, faster, rain, challenges }, i) => { saved[i] = { name, level, speed, faster, rain, challenges }; });
     store.set('seats', saved);
   }
 }
@@ -360,6 +363,10 @@ function makeCard(seat) {
   form.elements.level.addEventListener('input', (e) => set({ level: Number(e.target.value) }));
   form.elements.speed.addEventListener('change', (e) => set({ speed: Number(e.target.value) }));
   form.elements.faster.addEventListener('change', (e) => set({ faster: e.target.checked }));
+  const switches = [...form.querySelectorAll('[name=challenge]')];
+  for (const input of switches) {
+    input.addEventListener('change', () => set({ challenges: switches.filter((s) => s.checked).map((s) => s.value) }));
+  }
   for (const radio of form.elements.rain) radio.addEventListener('change', () => set({ rain: radio.value === 'yes' }));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -411,6 +418,8 @@ function renderSeats() {
     if (document.activeElement !== fields.level) fields.level.value = seat.level;
     fields.speed.value = seat.speed;
     fields.faster.checked = seat.faster;
+    for (const input of form.querySelectorAll('[name=challenge]')) input.checked = seat.challenges.includes(input.value);
+    q('.chosen').textContent = challengeNames(seat) || 'None';
     fields.rain.value = seat.rain ? 'yes' : 'no';
     q('output').textContent = rules.germs(seat.level);
     q('.remove').hidden = mine.length < 2;
@@ -435,12 +444,14 @@ function renderEmpty(list) {
   list.append(box);
 }
 
+const challengeNames = (seat) => seat.challenges.map((id) => CHALLENGES[id].name).join(', ');
+
 function noteFor(seat, now) {
   if (seat.owner === me && !cards.get(seat.id).querySelector('form').hidden) return '';
   if (seat.status === 'waiting' || room.phase === 'lobby') {
     const speed = ['Slow', 'Medium', 'Fast'][seat.speed];
     const state = room.phase === 'playing' ? 'Joins next round' : seat.ready ? 'Ready!' : 'Getting ready…';
-    return [resultText(seat), `${rules.germs(seat.level)} ${words.germs}, ${speed.toLowerCase()}${seat.faster ? ', speeds up' : ''}`, state].filter(Boolean).join('\n\n');
+    return [resultText(seat), `${rules.germs(seat.level)} ${words.germs}, ${speed.toLowerCase()}${seat.faster ? ', speeds up' : ''}`, challengeNames(seat) && `Challenge: ${challengeNames(seat)}`, state].filter(Boolean).join('\n\n');
   }
   if (seat.status !== 'playing') return resultText(seat);
   if (room.paused) return 'Paused';
@@ -557,7 +568,7 @@ function draw() {
     const wet = (now - (showers.get(seat.id) ?? -Infinity)) / SHOWER_MS;
     drawBottle(el.querySelector('.board'), snapshot, { time, rain: wet < 1 && !calm.matches ? wet : null });
     drawNext(el.querySelector('.next'), seat.status === 'playing' ? snapshot?.next : null);
-    showWind(el.querySelector('.wind'), seat.status === 'playing' ? snapshot?.wind : null);
+    showWind(el.querySelector('.wind'), seat, snapshot);
     const germs = String(seat.status === 'playing' ? snapshot?.germs ?? seat.germs : seat.germs ?? rules.germs(seat.level));
     const left = lobbyEnds === null ? null : Math.max(0, Math.ceil((lobbyEnds - now) / 1000));
     const label = seat.ready ? (left === null ? 'Ready! (tap to undo)' : `Ready! Starting in ${left}`)
@@ -573,13 +584,12 @@ function draw() {
     note.classList.toggle('count', /^\d$/.test(text));
   }
 }
-/** The forecast above a board, in editions that have wind. */
-function showWind(el, wind) {
-  el.hidden = !rules.wind;
-  if (el.hidden) return;
+/** The forecast above a board. */
+function showWind(el, seat, snapshot) {
+  const wind = seat.status === 'playing' ? snapshot?.wind : null;
   const [dir, wait] = wind ?? [];
   const arrow = dir > 0 ? '→' : '←';
-  const text = !wind ? '' : wait === 0 ? `${arrow} Whoosh! ${arrow}` : wait === 1 ? `${arrow} Wind next! ${arrow}` : `${arrow} Wind in ${wait}`;
+  const text = !wind ? (seat.status === 'playing' && !seat.challenges.includes('wind') ? 'No wind' : '') : wait === 0 ? `${arrow} Whoosh! ${arrow}` : wait === 1 ? `${arrow} Wind next! ${arrow}` : `${arrow} Wind in ${wait}`;
   if (el.textContent !== text) el.textContent = text;
   el.classList.toggle('soon', wait <= 2);
 }
@@ -592,7 +602,7 @@ function drawZoom() {
   zoom.querySelector('b').textContent = snapshot?.germs ?? seat.germs;
   drawBottle(zoom.querySelector('.board'), snapshot, { time: calm.matches ? 0 : performance.now() });
   drawNext(zoom.querySelector('.next'), snapshot?.next);
-  showWind(zoom.querySelector('.wind'), snapshot?.wind);
+  showWind(zoom.querySelector('.wind'), seat, snapshot);
 }
 function frame() {
   advance();

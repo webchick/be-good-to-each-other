@@ -26,6 +26,7 @@ server to check each game.
 | `server.js` | Serves the files. Runs rooms: seats, starting, pausing, rain, winners. |
 | `public/engine.js` | The game itself. No screen, no network. |
 | `public/client.js` | Connects the engine to the server, keys, touch, sound and page. |
+| `public/challenges.js` | The list of challenge modes. |
 | `public/render.js` | Draws boards on canvas: what every edition shares. |
 | `public/index.html` | The page, with `{{words}}` the server fills in. |
 | `public/style.css` | Layout, with colors and board shape as variables. |
@@ -43,12 +44,11 @@ The same game comes in two versions. A server runs one of them, chosen by the
 | Board | 8 × 16 | 10 × 15 |
 | Pieces | Halves stay joined after landing | Kites separate on landing |
 | Speeds | The original NES table | Its own curve |
-| Wind | None | A gust after every eighth pair |
 | For | The family web version | The app |
 
 Each edition folder has five files:
 
-- `rules.js`: board size, levels, speeds, and which features are on
+- `rules.js`: board size, levels and speeds
 - `look.js`: how to draw one cell, and the board's background
 - `words.js`: every phrase that differs
 - `skin.css`: changes to the shared stylesheet
@@ -60,13 +60,30 @@ Two rules keep editions apart:
   of the pill version's art, words or rules, and a test checks that.
 - **Rooms never mix editions,** because each edition has its own server.
 
-Where should a change go? If both versions should get it, put it in `public/` or
-`server.js`. If it's about how one looks, reads or plays, put it in that
-edition. If only one needs new behavior, add it to `engine.js` behind a setting
-in `rules.js`, the way `wind` works.
+**Features and settings are the same in both.** A new feature goes in `public/` and
+`server.js`. Only looks, wording and numbers, like the board size, belong in an
+edition.
 
 Shared code uses the first version's names: a *germ* is whatever you're
 clearing (a cloud, in storm clouds) and a *bottle* is one player's board.
+
+## Challenge modes
+
+Optional twists, all off by default, so the game starts out classic. Each player picks
+their own, and they work in both editions. Wind is the first.
+
+To add one:
+
+1. List it in `public/challenges.js`, and add its icon to `index.html`.
+2. Describe it in each edition's `words.js`, under `challenges`.
+3. Make it happen in `engine.js`, where `this.challenges.has('its id')`.
+
+The switches, the instructions and the server's checks come from that list. The server
+won't start if an edition forgets to describe one. If other players should see it
+happening, add what they need to `snapshot()`, and check it in `cleanSnapshot()`.
+
+Keep them fair: anything random should come from the round's seed, so everyone who
+picks a challenge faces the same one.
 
 ## The engine
 
@@ -88,7 +105,7 @@ that moves on by one tick, 60 times a second:
   engine tells the client that something happened.
 - **`snapshot()`** is the small bundle other screens need to draw the board.
 
-Wind moves the top piece of each column one step if there's room, then things
+With the wind challenge on, a gust blows after every eighth piece. It moves the top piece of each column one step if there's room, then things
 fall as usual. Lines it makes count toward a combo. Lines made by someone else's
 rain don't, so rain can't bounce back and forth.
 
@@ -112,7 +129,7 @@ All are JSON with a `t` for type.
 |---|---|
 | `join` | Enter or create a room |
 | `add`, `remove` | Another player on this device |
-| `set` | Name, level, speed, rain, ready |
+| `set` | Name, level, speed, speeding up, rain, challenges, ready |
 | `board` | A snapshot of my board |
 | `combo` | I cleared two or more lines |
 | `end` | I cleared everything, or I'm out |

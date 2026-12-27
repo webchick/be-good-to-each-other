@@ -270,3 +270,15 @@ test('coming back after a dropped connection keeps your wins, and only yours', a
   assert.equal(seats.at(-1).wins, 1);
   assert.ok(!JSON.stringify(seats).includes(key));
 });
+
+test('each player picks their own challenges, before the round', async () => {
+  const [a, b] = await game([true, true]);
+  a.send({ t: 'set', seat: 1, prefs: { challenges: ['wind'] } }); // too late for this round
+  a.send({ t: 'end', seat: 1, how: 'cleared' });
+  b.send({ t: 'end', seat: 2, how: 'cleared' });
+  const done = await a.until(room((m) => m.phase === 'lobby'));
+  assert.deepEqual(done.seats.map((s) => s.challenges), [[], []]);
+  a.send({ t: 'set', seat: 1, prefs: { challenges: ['wind', 'made-up', 'wind', 7] } });
+  const set = await b.until(room((m) => m.seats[0].challenges.length));
+  assert.deepEqual(set.seats.map((s) => s.challenges), [['wind'], []]);
+});

@@ -20,6 +20,14 @@ player turns that off.
   rain player. Theirs can fall on you.
 - **Umbrella:** no rain in, no rain out. Just you and the germs.
 
+**Challenge modes** are optional twists, off by default. Each player picks their own:
+
+- **Wind:** after every eighth piece, a gust pushes the loose piece on top of each
+  column one step sideways. An arrow shows which way it will blow.
+
+Got a zany idea for another? [ARCHITECTURE.md](ARCHITECTURE.md#challenge-modes) shows
+how to add one.
+
 ## Run it
 
 Needs Node 20 or newer.
@@ -51,10 +59,9 @@ clears rooms and win counts.
 ## Two editions
 
 - **Pill bottle** (`npm start`) is the one described above.
-- **Storm clouds** (`npm run start:clouds`) has kites, clouds, a wider sky and wind:
-  after every eighth pair, a gust pushes the top kite of each column one step.
+- **Storm clouds** (`npm run start:clouds`) has kites, clouds and a wider sky.
 
-They share everything else. See [ARCHITECTURE.md](ARCHITECTURE.md) for how it all
+They share every feature and setting. See [ARCHITECTURE.md](ARCHITECTURE.md) for how it all
 fits together, and `npm test` to check it.
 
 ## License

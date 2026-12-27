@@ -172,3 +172,19 @@ test('with speeding up turned off, the speed never changes', () => {
   while (b.dropped < 600) b.spawn();
   assert.equal(b.gravity(), 20);
 });
+
+test('wind is a challenge: off by default, and it only moves loose halves', () => {
+  assert.equal(new Bottle({ seed: 1 }).snapshot().wind, undefined);
+  const b = new Bottle({ seed: 1, level: 0, challenges: ['wind'] });
+  b.board = empty();
+  b.board[at(0, 15)] = cell(LEFT, 0);
+  b.board[at(1, 15)] = cell(RIGHT, 1);
+  b.board[at(5, 15)] = cell(SINGLE, 2);
+  b.windDir = 1;
+  b.piece = null;
+  b.dropped = 8;
+  assert.equal(b.snapshot().wind[1], 1);
+  b.endTurn();
+  while (b.dropped === 8) b.step();
+  assert.deepEqual([0, 1, 5, 6].map((x) => b.board[at(x, 15)]), [cell(LEFT, 0), cell(RIGHT, 1), 0, cell(SINGLE, 2)]);
+});

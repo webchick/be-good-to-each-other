@@ -6,7 +6,8 @@ import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
-import { BURST, cell } from './public/engine.js';
+import { BURST, PIECES_PER_GUST, cell } from './public/engine.js';
+import { CHALLENGES } from './public/challenges.js';
 
 const MAX_SEATS = 4;
 const MAX_ROOMS = 1000;
@@ -20,6 +21,7 @@ const FILES = {
   '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
   '/client.js': ['public/client.js', 'text/javascript; charset=utf-8'],
   '/engine.js': ['public/engine.js', 'text/javascript; charset=utf-8'],
+  '/challenges.js': ['public/challenges.js', 'text/javascript; charset=utf-8'],
   '/render.js': ['public/render.js', 'text/javascript; charset=utf-8'],
 };
 const EDITION_FILES = {
@@ -44,7 +46,16 @@ async function loadEdition(name) {
 /** index.html with the edition's {{words}} filled in. */
 async function renderPage({ rules, words }) {
   const html = await readFile(new URL('public/index.html', import.meta.url), 'utf8');
-  const values = { ...words, maxLevel: rules.maxLevel };
+  const each = (draw) => Object.entries(CHALLENGES).map(([id, { name, icon }]) => {
+    if (!words.challenges[id]) throw new Error(`words.js doesn't describe this challenge: ${id}`);
+    return draw(id, name, `<svg><use href="#${icon}"/></svg>`);
+  }).join('');
+  const values = {
+    ...words,
+    maxLevel: rules.maxLevel,
+    challengeHelp: each((id, name, icon) => `<dt>${icon}${name}</dt><dd>${words.challenges[id]}</dd>`),
+    challengeSwitches: each((id, name, icon) => `<label class="switch"><span>${icon}${name}</span><input name="challenge" value="${id}" type="checkbox" role="switch"></label>`),
+  };
   return html.replace(/\{\{(\w+)\}\}/g, (_, key) => {
     if (!(key in values)) throw new Error(`index.html needs a word this edition lacks: ${key}`);
     return values[key];
@@ -71,10 +82,10 @@ function cleanSnapshot(s, rules) {
   }
   if (!isColors(s.next, 2, 2) || !isInt(s.germs, 0, rules.germs(rules.maxLevel)) || !isInt(s.pending, 0, 999)) return null;
   const snapshot = { board: s.board, piece, next: s.next, germs: s.germs, pending: s.pending };
-  if (rules.wind) {
+  if (s.wind !== undefined) {
     if (!Array.isArray(s.wind) || s.wind.length !== 2) return null;
     const [dir, wait] = s.wind;
-    if ((dir !== 1 && dir !== -1) || !isInt(wait, 0, rules.wind.every)) return null;
+    if ((dir !== 1 && dir !== -1) || !isInt(wait, 0, PIECES_PER_GUST)) return null;
     snapshot.wind = [dir, wait];
   }
   return snapshot;
@@ -112,8 +123,8 @@ class Room {
       decidesIn: this.seats.some((s) => s.status === 'deciding') ? Math.max(0, this.decideBy - Date.now()) : null,
       winner: this.winner, starters: this.starters,
       solo: this.solo, phase: this.phase, paused: this.paused,
-      seats: this.seats.map(({ id, owner, name, level, speed, faster, rain, ready, status, place, wins, germs }) =>
-        ({ id, owner: owner.id, name, level, speed, faster, rain, ready, status, place, wins, germs })),
+      seats: this.seats.map(({ id, owner, name, level, speed, faster, rain, challenges, ready, status, place, wins, germs }) =>
+        ({ id, owner: owner.id, name, level, speed, faster, rain, challenges, ready, status, place, wins, germs })),
     });
   }
 
@@ -121,7 +132,7 @@ class Room {
     if (this.seats.length >= MAX_SEATS) return;
     const id = this.nextSeat++;
     const seat = {
-      id, owner, name: `Player ${id}`, level: this.rules.defaultLevel, speed: 1, faster: true, rain: true,
+      id, owner, name: `Player ${id}`, level: this.rules.defaultLevel, speed: 1, faster: true, rain: true, challenges: [],
       ready: false, status: 'waiting', place: null, wins, germs: null, rained: 0,
     };
     this.seats.push(seat);
@@ -137,6 +148,7 @@ class Room {
     if (isInt(prefs.speed, 0, 2)) seat.speed = prefs.speed;
     if (typeof prefs.faster === 'boolean') seat.faster = prefs.faster;
     if (typeof prefs.rain === 'boolean') seat.rain = prefs.rain;
+    if (Array.isArray(prefs.challenges)) seat.challenges = Object.keys(CHALLENGES).filter((id) => prefs.challenges.includes(id));
     if (typeof prefs.ready === 'boolean') seat.ready = prefs.ready;
   }
 

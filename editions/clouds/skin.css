@@ -7,12 +7,10 @@
   --sun: #ffc94a;
   --rim: #fff8f1;
   --ratio: calc(10 / 15);
-  --extra: 30px;
 }
 input::placeholder { color: #75627f; }
 :focus-visible { outline-color: #7a2f8f; }
 #error { color: #9a1035; }
-#home { max-width: 1160px; }
 .demo { width: min(330px, 45vh); }
 .how ul { margin-bottom: .6rem; }
 .glass { border-radius: 14px; }
@@ -22,3 +20,8 @@ dialog::backdrop { background: rgb(43 33 69 / .6); }
 #results { background: rgb(43 33 69 / .9); }
 .switch input { background: #7c6a92; }
 .setup .remove { color: #f6d9c6; }
+/* The sky is shorter than a bottle, so its settings sit closer together. */
+.setup { gap: .4rem; padding: .6rem .9rem; }
+.setup .field > input:not([type=range]) { margin-top: .1rem; padding-block: .3rem; }
+.setup fieldset label { padding-block: .25rem; }
+.setup .challenges .switch { margin-top: .3rem; }
