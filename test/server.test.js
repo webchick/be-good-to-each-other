@@ -99,12 +99,14 @@ test('rain takes turns and skips anyone with an umbrella', async () => {
   assert.deepEqual(hit, [3, 4, 3, 4]);
 });
 
-test('an umbrella player sends no rain either', async () => {
+test('an umbrella keeps its owner dry, but their clears still rain on others', async () => {
   const [a, b] = await game([false, true]);
-  a.send({ t: 'combo', seat: 1, colors: [0, 1] });
-  a.send({ t: 'end', seat: 1, how: 'cleared' });
-  await b.until(room((m) => m.seats[0].status === 'cleared'));
+  b.send({ t: 'combo', seat: 2, colors: [0, 1] }); // nobody to rain on
+  b.send({ t: 'set', seat: 2, prefs: { name: 'Bo' } });
+  await a.until(room((m) => m.seats[1].name === 'Bo'));
   assert.ok(!a.inbox.some((m) => m.t === 'rain') && !b.inbox.some((m) => m.t === 'rain'));
+  a.send({ t: 'combo', seat: 1, colors: [0, 1] });
+  assert.deepEqual(await b.until((m) => m.t === 'rain'), { t: 'rain', from: 1, to: 2, colors: [0, 1] });
 });
 
 test('the round runs until everyone is done, and first to clear wins', async () => {

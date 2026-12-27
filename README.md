@@ -16,9 +16,9 @@ Before each round, every player picks their own germ count, speed and weather.
 Speeds follow the original NES game, getting faster every ten capsules unless a
 player turns that off.
 
-- **Rain:** clear two or more lines in one go and loose halves fall on another
-  rain player. Theirs can fall on you.
-- **Umbrella:** no rain in, no rain out. Just you and the germs.
+- **Rain:** when another player clears two or more lines in one go, loose halves can
+  fall on you.
+- **Umbrella:** keeps you dry. Your own big clears still rain on anyone who chose rain.
 
 Every germ scores points: more at faster speeds, and double for each extra one in the
 same move. A family can keep its own private high score board.

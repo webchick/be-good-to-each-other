@@ -207,8 +207,8 @@ class Room {
     this.send({ t: 'start', seed: randomInt(2 ** 31) });
   }
 
+  /** An umbrella keeps its owner dry, but their big clears still rain on others. */
   rain(from, colors) {
-    if (!from.rain) return;
     const targets = this.seats.filter((s) => s !== from && s.rain && s.status === 'playing');
     if (!targets.length) return;
     const to = targets[from.rained++ % targets.length]; // take turns, so nobody is singled out
