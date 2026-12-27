@@ -9,6 +9,7 @@ import { WebSocketServer } from 'ws';
 
 const MAX_SEATS = 4, MAX_LEVEL = 20;
 const MAX_ROOMS = 1000;
+const READY_MS = 30_000;
 const EMPTY_ROOM_MS = 5 * 60_000;
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // no vowels, no accidental words
 
@@ -40,9 +41,12 @@ function cleanSnapshot(s) {
 }
 
 class Room {
-  constructor(code, solo) {
+  constructor(code, solo, readyMs) {
     this.code = code;
     this.solo = solo; // may start with one player; friends can still join
+    this.readyMs = readyMs;
+    this.clock = null; // running once enough players are ready but not all
+    this.starters = 0;
     this.members = new Set();
     this.seats = [];
     this.phase = 'lobby';
@@ -58,7 +62,8 @@ class Room {
 
   sync() {
     this.send({
-      t: 'room', code: this.code, solo: this.solo, phase: this.phase, paused: this.paused,
+      t: 'room', code: this.code, startsIn: this.clock ? Math.max(0, this.startsAt - Date.now()) : null,
+      solo: this.solo, phase: this.phase, paused: this.paused,
       seats: this.seats.map(({ id, owner, name, level, speed, rain, ready, status, place, wins, germs }) =>
         ({ id, owner: owner.id, name, level, speed, rain, ready, status, place, wins, germs })),
     });
@@ -72,6 +77,7 @@ class Room {
       ready: false, status: 'waiting', place: null, wins: 0, germs: null, rained: 0,
     };
     this.seats.push(seat);
+    if (this.clock) this.startClock(); // give a newcomer the full time
     this.configure(seat, prefs);
   }
 
@@ -85,13 +91,40 @@ class Room {
     if (typeof prefs.ready === 'boolean') seat.ready = prefs.ready;
   }
 
-  maybeStart() {
-    if (this.phase !== 'lobby' || this.seats.length < (this.solo ? 1 : 2)) return;
-    if (!this.seats.every((s) => s.ready)) return;
+  /** Call after anything that could end a round, start one, or run the get-ready clock. */
+  update() {
+    this.maybeEnd();
+    if (this.phase !== 'lobby') return;
+    const ready = this.seats.filter((s) => s.ready).length;
+    const enough = ready >= (this.solo && this.seats.length === 1 ? 1 : 2);
+    if (enough && ready === this.seats.length) this.start();
+    else if (!enough) this.stopClock();
+    else if (!this.clock) this.startClock();
+  }
+
+  startClock() {
+    this.stopClock();
+    this.startsAt = Date.now() + this.readyMs;
+    this.clock = setTimeout(() => this.start(), this.readyMs);
+  }
+
+  stopClock() {
+    clearTimeout(this.clock);
+    this.clock = null;
+  }
+
+  /** Whoever is ready plays; anyone else sits this one out. */
+  start() {
+    this.stopClock();
     this.phase = 'playing';
     this.paused = false;
+    this.starters = this.seats.filter((s) => s.ready).length;
     for (const s of this.seats) {
-      Object.assign(s, { status: 'playing', ready: false, place: null, germs: 4 * (s.level + 1), rained: 0 });
+      Object.assign(s, s.ready
+        ? { status: 'playing', germs: 4 * (s.level + 1), rained: 0 }
+        : { status: 'waiting', germs: null });
+      s.ready = false;
+      s.place = null;
     }
     this.sync();
     this.send({ t: 'start', seed: randomInt(2 ** 31) });
@@ -111,13 +144,19 @@ class Room {
     if (how === 'cleared') {
       seat.germs = 0;
       seat.place = this.seats.filter((s) => s.status === 'cleared').length;
-      if (seat.place === 1 && this.seats.length > 1) seat.wins++; // beating nobody isn't a win
+      if (seat.place === 1 && this.starters > 1) seat.wins++; // beating nobody isn't a win
     }
-    this.maybeEnd();
+    this.update();
   }
 
   maybeEnd() {
-    if (this.phase !== 'playing' || this.seats.some((s) => s.status === 'playing')) return;
+    if (this.phase !== 'playing') return;
+    const playing = this.seats.filter((s) => s.status === 'playing');
+    const won = this.seats.some((s) => s.place === 1);
+    if (playing.length === 1 && this.starters > 1 && !won) {
+      Object.assign(playing[0], { status: 'survived', place: 1 });
+      playing[0].wins++;
+    } else if (playing.length) return;
     this.phase = 'lobby';
     this.paused = false;
   }
@@ -127,13 +166,12 @@ class Room {
     this.seats = this.seats.filter((s) => s.owner !== socket);
     if (!this.members.size) this.emptySince = Date.now();
     this.paused = false; // whoever paused may be the one who left
-    this.maybeEnd();
-    this.maybeStart();
+    this.update();
     this.sync();
   }
 }
 
-export function createGameServer() {
+export function createGameServer({ readyMs = READY_MS } = {}) {
   const rooms = new Map();
   let nextSocket = 1;
 
@@ -168,7 +206,7 @@ export function createGameServer() {
       if (!mayCreate) return socket.send(JSON.stringify({ t: 'error', message: `There's no room called ${code.slice(0, 8)}. Check the code, or start a new room.` }));
       if (rooms.size >= MAX_ROOMS) return socket.send(JSON.stringify({ t: 'error', message: 'The server is full. Try again in a few minutes.' }));
       code ??= newCode();
-      room = new Room(code, message.solo === true);
+      room = new Room(code, message.solo === true, readyMs);
       rooms.set(code, room);
     }
     if (room.seats.length >= MAX_SEATS) return socket.send(JSON.stringify({ t: 'error', message: `Room ${code} already has four players.` }));
@@ -197,13 +235,12 @@ export function createGameServer() {
     if (!seat) return;
     if (message.t === 'set') {
       room.configure(seat, message.prefs ?? {});
-      room.maybeStart();
+      room.update();
       room.sync();
     } else if (message.t === 'remove') {
       if (room.seats.filter((s) => s.owner === socket).length < 2) return;
       room.seats = room.seats.filter((s) => s !== seat);
-      room.maybeEnd();
-      room.maybeStart();
+      room.update();
       room.sync();
     } else if (seat.status !== 'playing') {
       return;

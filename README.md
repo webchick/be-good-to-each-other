@@ -5,7 +5,11 @@
 A falling-capsule puzzle game for two to four players, or one on
 your own, in the browser. Line up
 four of a color to clear the germs in your bottle. First to zero wins, and
-everyone else gets to finish.
+everyone else gets to finish. If everyone else tops out first, the last player
+standing wins.
+
+Once two players are ready, the rest have 30 seconds. Then the round starts, and
+anyone who isn't ready sits it out.
 
 Before each round, every player picks their own germ count, speed and weather:
 

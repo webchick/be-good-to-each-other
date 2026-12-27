@@ -25,6 +25,7 @@ const store = {
 
 let socket, me, room, leaving = false;
 let startAt = 0;
+let lobbyEnds = null; // when the get-ready clock runs out
 const games = new Map();     // seat id -> Bottle played on this device
 const snapshots = new Map(); // seat id -> latest snapshot from elsewhere
 const showers = new Map();   // seat id -> when rain last hit
@@ -188,16 +189,23 @@ function updateRoom(next) {
   $('room-code').textContent = room.code;
 
   const playing = room.phase === 'playing';
-  document.body.classList.toggle('playing', playing);
+  // Someone sitting a round out keeps the lobby layout, with its settings form.
+  document.body.classList.toggle('playing', playing && mySeats().some((s) => s.status !== 'waiting'));
   const mineActive = mySeats().some((s) => s.status === 'playing');
   $('pause').hidden = !mineActive;
   if (playing && wasPaused && !room.paused) startAt = performance.now() + 2000;
   if (playing && room.paused && mineActive) { if (!$('paused').open) $('paused').showModal(); }
   else if ($('paused').open) $('paused').close();
-  if (wasPlaying && !playing) $('feed').textContent = roundSummary();
+  const wasCounting = lobbyEnds !== null;
+  lobbyEnds = room.startsIn === null ? null : performance.now() + room.startsIn;
+  if (wasPlaying && !playing) {
+    $('feed').textContent = roundSummary();
+    if (mySeats().some((s) => s.status === 'survived')) sounds.cleared();
+  }
   if (!playing && !wasPlaying) {
     $('feed').textContent = room.seats.length < 2 ? (room.solo ? 'Press “I\'m ready” to play solo.' : 'You need at least two players.')
-      : room.seats.every((s) => s.status === 'waiting') ? 'The round starts when everyone is ready.' : $('feed').textContent;
+      : lobbyEnds !== null ? 'Starting soon with whoever is ready.'
+      : wasCounting || room.seats.every((s) => s.status === 'waiting') ? 'The round starts when everyone is ready.' : $('feed').textContent;
   }
   renderSeats();
   const mine = mySeats();
@@ -209,6 +217,8 @@ function updateRoom(next) {
 }
 
 function roundSummary() {
+  const survivor = room.seats.find((s) => s.status === 'survived');
+  if (survivor) return `${survivor.name} is the last one standing and wins!`;
   if (room.seats.length === 1) return room.seats[0].status === 'cleared' ? 'You cleared every germ!' : 'So close. Have another go?';
   const winner = room.seats.find((s) => s.place === 1);
   if (room.seats.length > 1 && room.seats.every((s) => s.status === 'cleared')) return `Everyone cleared their bottle! ${winner?.name ?? ''} was first.`;
@@ -216,6 +226,7 @@ function roundSummary() {
 }
 
 function resultText(seat) {
+  if (seat.status === 'survived') return 'Last one standing!';
   if (seat.status === 'cleared' && room.seats.length === 1) return 'All clear!';
   if (seat.status === 'cleared') return ['', 'Cleared first!', 'Cleared second', 'Cleared third', 'Cleared fourth'][seat.place];
   if (seat.status === 'out') return `Out with ${seat.germs} left`;
@@ -274,7 +285,6 @@ function renderSeats() {
     fields.speed.value = seat.speed;
     fields.rain.value = seat.rain ? 'yes' : 'no';
     q('output').textContent = germCount(seat.level);
-    q('.ready').textContent = seat.ready ? 'Ready! (tap to undo)' : "I'm ready";
     q('.remove').hidden = mine.length < 2;
   }
   renderEmpty(list);
@@ -418,6 +428,11 @@ function draw() {
     drawBottle(el.querySelector('.board'), snapshot, { time, rain: wet < 1 && !calm.matches ? wet : null });
     drawNext(el.querySelector('.next'), seat.status === 'playing' ? snapshot?.next : null);
     const germs = String(seat.status === 'playing' ? snapshot?.germs ?? seat.germs : seat.germs ?? germCount(seat.level));
+    const left = lobbyEnds === null ? null : Math.max(0, Math.ceil((lobbyEnds - now) / 1000));
+    const label = seat.ready ? (left === null ? 'Ready! (tap to undo)' : `Ready! Starting in ${left}`)
+      : left === null ? "I'm ready" : `I'm ready (${left}s left)`;
+    const button = el.querySelector('.ready');
+    if (button.textContent !== label) button.textContent = label;
     const count = el.querySelector('.germs b');
     if (count.textContent !== germs) count.textContent = germs;
     const note = el.querySelector('.note');
