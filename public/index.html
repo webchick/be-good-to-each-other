@@ -73,6 +73,18 @@
     <button type="button" id="resume" class="primary">Keep playing</button>
     <button type="button" id="stop">End my round</button>
   </dialog>
+  <dialog id="decide">
+    <h2></h2>
+    <p>Everyone else is out. Want to finish your bottle?</p>
+    <button type="button" id="keep" class="primary">Keep playing</button>
+    <button type="button" id="finish"></button>
+  </dialog>
+  <dialog id="zoom" aria-labelledby="zoom-name">
+    <header><h2 id="zoom-name"></h2><span class="germs"><b></b> germs</span></header>
+    <span class="neck"><canvas class="next"></canvas></span>
+    <div class="glass"><canvas class="board"></canvas></div>
+    <button type="button" id="unzoom">Close</button>
+  </dialog>
   <dialog id="offline"><h2>Connection lost</h2><p>Trying to get you back in…</p></dialog>
 
   <template id="seat">
@@ -86,6 +98,7 @@
       <div class="glass">
         <canvas class="board"></canvas>
         <div class="note" hidden></div>
+        <button type="button" class="closer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm4.5 10.5L20 20M10 7.5v5M7.5 10h5"/></svg></button>
         <form class="setup" hidden>
           <p class="result"></p>
           <label class="field">Name <input name="name" maxlength="14" autocomplete="off"></label>

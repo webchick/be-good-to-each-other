@@ -25,6 +25,8 @@ const store = {
 
 let socket, me, room, leaving = false;
 let startAt = 0;
+let decideEnds = null; // when the last one standing must have chosen
+let zoomed = null;     // seat id being watched up close
 let lobbyEnds = null; // when the get-ready clock runs out
 const games = new Map();     // seat id -> Bottle played on this device
 const snapshots = new Map(); // seat id -> latest snapshot from elsewhere
@@ -77,7 +79,7 @@ function connect(join) {
     if (leaving) return;
     if (!room) return showError("Can't reach the game server. Check that it's running, then try again.");
     games.clear();
-    if ($('paused').open) $('paused').close();
+    for (const id of ['paused', 'decide', 'zoom']) if ($(id).open) $(id).close();
     if (!$('offline').open) $('offline').showModal();
     const seats = mySeats().length ? mySeats() : join.seats;
     const again = { room: room.code, rejoin: true, solo: room.solo, seats };
@@ -179,6 +181,7 @@ function joinTyped() {
 /* ---------- Room ---------- */
 
 function updateRoom(next) {
+  const before = room;
   const wasPaused = room?.paused;
   const wasPlaying = room?.phase === 'playing';
   room = next;
@@ -200,8 +203,8 @@ function updateRoom(next) {
   lobbyEnds = room.startsIn === null ? null : performance.now() + room.startsIn;
   if (wasPlaying && !playing) {
     $('feed').textContent = roundSummary();
-    if (mySeats().some((s) => s.status === 'survived')) sounds.cleared();
   }
+  updateLastStand(before);
   if (!playing && !wasPlaying) {
     $('feed').textContent = room.seats.length < 2 ? (room.solo ? 'Press “I\'m ready” to play solo.' : 'You need at least two players.')
       : lobbyEnds !== null ? 'Starting soon with whoever is ready.'
@@ -216,6 +219,42 @@ function updateRoom(next) {
   }
 }
 
+/** The last one standing has won already; they choose whether to play on. */
+function updateLastStand(before) {
+  const was = (seat) => before?.seats.find((s) => s.id === seat.id)?.status;
+  decideEnds = room.decidesIn === null ? null : performance.now() + room.decidesIn;
+  const deciding = room.seats.find((s) => s.status === 'deciding');
+  if (deciding && was(deciding) !== 'deciding') {
+    $('feed').textContent = `${deciding.name} is the last one standing and wins!`;
+    if (deciding.owner === me) sounds.cleared();
+  }
+  const resumed = room.seats.find((s) => s.status === 'playing' && was(s) === 'deciding');
+  if (resumed) {
+    startAt = performance.now() + 2000;
+    $('feed').textContent = resumed.owner === me ? 'You won! Now finish that bottle.' : `${resumed.name} won and is playing on.`;
+  }
+  if (deciding?.owner === me) {
+    $('decide').querySelector('h2').textContent = `${deciding.name} wins!`;
+    if (!$('decide').open) $('decide').showModal();
+  } else if ($('decide').open) $('decide').close();
+  // Watching ends when the round does, or if that player leaves.
+  if ($('zoom').open && (room.phase !== 'playing' || !canWatch(room.seats.find((s) => s.id === zoomed)))) $('zoom').close();
+}
+
+const inRound = (seat) => seat?.status === 'playing' || seat?.status === 'deciding';
+const canWatch = (seat) => inRound(seat) && seat.owner !== me && !mySeats().some(inRound);
+
+function decide(keepPlaying) {
+  const seat = mySeats().find((s) => s.status === 'deciding');
+  if (seat) send({ t: 'decide', seat: seat.id, keepPlaying });
+}
+$('keep').addEventListener('click', () => decide(true));
+$('finish').addEventListener('click', () => decide(false));
+$('decide').addEventListener('cancel', (e) => e.preventDefault());
+$('unzoom').addEventListener('click', () => $('zoom').close());
+$('zoom').addEventListener('click', (e) => { if (e.target === $('zoom')) $('zoom').close(); }); // the backdrop
+$('zoom').addEventListener('close', () => { zoomed = null; });
+
 function roundSummary() {
   const survivor = room.seats.find((s) => s.status === 'survived');
   if (survivor) return `${survivor.name} is the last one standing and wins!`;
@@ -226,7 +265,7 @@ function roundSummary() {
 }
 
 function resultText(seat) {
-  if (seat.status === 'survived') return 'Last one standing!';
+  if (seat.status === 'survived' || seat.status === 'deciding') return 'Last one standing!';
   if (seat.status === 'cleared' && room.seats.length === 1) return 'All clear!';
   if (seat.status === 'cleared') return ['', 'Cleared first!', 'Cleared second', 'Cleared third', 'Cleared fourth'][seat.place];
   if (seat.status === 'out') return `Out with ${seat.germs} left`;
@@ -245,6 +284,10 @@ function makeCard(seat) {
     e.preventDefault();
     const current = room.seats.find((s) => s.id === seat.id);
     set({ name: form.elements.name.value, ready: !current.ready });
+  });
+  el.querySelector('.closer').addEventListener('click', () => {
+    zoomed = seat.id;
+    $('zoom').showModal();
   });
   form.querySelector('.remove').addEventListener('click', () => send({ t: 'remove', seat: seat.id }));
   return el;
@@ -275,6 +318,9 @@ function renderSeats() {
     q('.weather use').setAttribute('href', seat.rain ? '#cloud' : '#umbrella');
     q('.weather .sr').textContent = seat.rain ? 'Rain' : 'Umbrella: no rain';
     q('.keys').textContent = isMine ? KEYS[mine.indexOf(seat)].label : '';
+
+    q('.closer').hidden = !canWatch(seat);
+    q('.closer').setAttribute('aria-label', `Watch ${seat.name} up close`);
 
     const form = q('form');
     form.hidden = !(isMine && setup);
@@ -356,10 +402,11 @@ $('stop').addEventListener('click', () => {
 const held = new Map(); // gamepad index -> actions held
 const running = (now = performance.now()) => room?.phase === 'playing' && !room.paused && now >= startAt;
 function control(player, action, down) {
-  const bottle = games.get(mySeats()[player]?.id);
+  const seat = mySeats()[player];
+  const bottle = games.get(seat?.id);
   if (!bottle) return;
   if (!down) bottle.release(action);
-  else if (running()) bottle.press(action);
+  else if (running() && seat.status === 'playing') bottle.press(action);
 }
 
 function onKey(e) {
@@ -411,7 +458,8 @@ function advance() {
   if (!running(now)) { owed = 0; pollGamepads(); }
   else {
     pollGamepads();
-    for (; owed >= STEP; owed -= STEP) for (const bottle of games.values()) bottle.step();
+    const live = mySeats().filter((s) => s.status === 'playing' && games.has(s.id)).map((s) => games.get(s.id));
+    for (; owed >= STEP; owed -= STEP) for (const bottle of live) bottle.step();
   }
   for (const [id, bottle] of games) if (!bottle.over) share(id, bottle);
 }
@@ -442,9 +490,21 @@ function draw() {
     note.classList.toggle('count', /^\d$/.test(text));
   }
 }
+function drawZoom() {
+  const seat = room?.seats.find((s) => s.id === zoomed);
+  if (!seat) return;
+  const snapshot = snapshots.get(seat.id);
+  const zoom = $('zoom');
+  $('zoom-name').textContent = seat.name;
+  zoom.querySelector('b').textContent = snapshot?.germs ?? seat.germs;
+  drawBottle(zoom.querySelector('.board'), snapshot, { time: calm.matches ? 0 : performance.now() });
+  drawNext(zoom.querySelector('.next'), snapshot?.next);
+}
 function frame() {
   advance();
   draw();
+  drawZoom();
+  if (decideEnds !== null) $('finish').textContent = `End the round (${Math.max(0, Math.ceil((decideEnds - performance.now()) / 1000))})`;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

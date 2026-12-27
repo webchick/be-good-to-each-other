@@ -7,7 +7,7 @@ import { Bottle } from '../public/engine.js';
 
 let app, port;
 before(async () => {
-  app = createGameServer({ readyMs: 300 });
+  app = createGameServer({ readyMs: 300, decideMs: 300 });
   app.http.listen(0);
   await once(app.http, 'listening');
   port = app.http.address().port;
@@ -121,7 +121,7 @@ test('leaving mid-round does not strand the others', async () => {
   await b.until(room((m) => m.paused));
   a.socket.close();
   const done = await b.until(room((m) => m.seats.length === 1));
-  assert.deepEqual([done.paused, done.phase, done.seats[0].status, done.seats[0].wins], [false, 'lobby', 'survived', 1]);
+  assert.deepEqual([done.paused, done.phase, done.seats[0].status, done.seats[0].wins], [false, 'playing', 'deciding', 1]);
 });
 
 test('boards relay when valid; nobody can act for another seat', async () => {
@@ -156,13 +156,49 @@ test('a solo room starts with one player, and friends can still join', async () 
   assert.equal((await a.until(room((m) => m.seats[0].ready))).phase, 'lobby');
 });
 
-test('the last player standing wins and the round ends', async () => {
+/** Three players, one left standing and asked to choose. */
+async function lastStand() {
   const [a, b, c] = await game([true, false, true]);
   a.send({ t: 'end', seat: 1, how: 'out' });
   assert.equal((await b.until(room((m) => m.seats[0].status === 'out'))).phase, 'playing');
   c.send({ t: 'end', seat: 3, how: 'out' });
+  const asked = await b.until(room((m) => m.seats[1].status === 'deciding'));
+  assert.equal(asked.seats[1].wins, 1);
+  assert.ok(asked.decidesIn > 0);
+  return [a, b, c];
+}
+const result = ({ status, wins, place }) => [status, wins, place];
+
+test('the last one standing wins and can end the round', async () => {
+  const [a, b] = await lastStand();
+  a.send({ t: 'decide', seat: 2, keepPlaying: true }); // not theirs to choose
+  b.send({ t: 'decide', seat: 2, keepPlaying: false });
   const done = await b.until(room((m) => m.phase === 'lobby'));
-  assert.deepEqual(done.seats.map((s) => [s.status, s.wins]), [['out', 0], ['survived', 1], ['out', 0]]);
+  assert.deepEqual(result(done.seats[1]), ['survived', 1, 1]);
+});
+
+test('not choosing ends the round', async () => {
+  const [a] = await lastStand();
+  await a.until(room((m) => m.phase === 'lobby'));
+});
+
+for (const [how, status] of [['cleared', 'cleared'], ['out', 'survived']]) {
+  test(`playing on until ${how} keeps the one win`, async () => {
+    const [, b] = await lastStand();
+    b.send({ t: 'decide', seat: 2, keepPlaying: true });
+    await b.until(room((m) => m.seats[1].status === 'playing' && m.decidesIn === null));
+    await new Promise((r) => setTimeout(r, 400)); // past the time to choose
+    assert.ok(!b.inbox.some((m) => m.phase === 'lobby'));
+    b.send({ t: 'end', seat: 2, how });
+    const done = await b.until(room((m) => m.phase === 'lobby'));
+    assert.deepEqual(result(done.seats[1]), [status, 1, 1]);
+  });
+}
+
+test('if the last one standing leaves, the round ends', async () => {
+  const [a, b] = await lastStand();
+  b.socket.close();
+  await a.until(room((m) => m.phase === 'lobby' && m.seats.length === 2));
 });
 
 test('if someone already cleared, the last player may still finish', async () => {
