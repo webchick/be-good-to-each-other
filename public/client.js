@@ -62,6 +62,7 @@ for (const gesture of ['pointerup', 'touchend', 'keydown']) {
   }, { passive: true });
 }
 const sounds = {
+  faster: () => [392, 523, 698].forEach((f, i) => tone(f, f, 0.08, 'square', i * 0.07)),
   lock: () => tone(170, 110, 0.07),
   burst: (chain) => tone(420 + chain * 90, 700 + chain * 120, 0.16),
   rain: () => [0, 0.06, 0.13, 0.19].forEach((d, i) => tone(1100 - i * 130, 600 - i * 60, 0.09, 'sine', d)),
@@ -117,9 +118,10 @@ function startRound(seed) {
   $('feed').textContent = '';
   for (const seat of mySeats()) {
     const bottle = new Bottle({
-      seed, level: seat.level, speed: seat.speed,
+      seed, level: seat.level, speed: seat.speed, faster: seat.faster,
       emit(event, detail) {
         sounds[event]?.(detail);
+        if (event === 'faster') $('feed').textContent = games.size > 1 ? `${seat.name} speeds up!` : 'Speeding up!';
         if (event === 'combo') send({ t: 'combo', seat: seat.id, colors: detail });
         if (event === 'cleared' || event === 'out') {
           share(seat.id, bottle, true);
@@ -214,7 +216,7 @@ function updateRoom(next) {
   const mine = mySeats();
   if (mine.length) {
     const saved = store.get('seats', []);
-    mine.forEach(({ name, level, speed, rain }, i) => { saved[i] = { name, level, speed, rain }; });
+    mine.forEach(({ name, level, speed, faster, rain }, i) => { saved[i] = { name, level, speed, faster, rain }; });
     store.set('seats', saved);
   }
 }
@@ -279,6 +281,7 @@ function makeCard(seat) {
   form.elements.name.addEventListener('change', (e) => set({ name: e.target.value }));
   form.elements.level.addEventListener('input', (e) => set({ level: Number(e.target.value) }));
   form.elements.speed.addEventListener('change', (e) => set({ speed: Number(e.target.value) }));
+  form.elements.faster.addEventListener('change', (e) => set({ faster: e.target.checked }));
   for (const radio of form.elements.rain) radio.addEventListener('change', () => set({ rain: radio.value === 'yes' }));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -329,6 +332,7 @@ function renderSeats() {
     if (document.activeElement !== fields.name) fields.name.value = seat.name;
     if (document.activeElement !== fields.level) fields.level.value = seat.level;
     fields.speed.value = seat.speed;
+    fields.faster.checked = seat.faster;
     fields.rain.value = seat.rain ? 'yes' : 'no';
     q('output').textContent = germCount(seat.level);
     q('.remove').hidden = mine.length < 2;
@@ -358,7 +362,7 @@ function noteFor(seat, now) {
   if (seat.status === 'waiting' || room.phase === 'lobby') {
     const speed = ['Slow', 'Medium', 'Fast'][seat.speed];
     const state = room.phase === 'playing' ? 'Joins next round' : seat.ready ? 'Ready!' : 'Getting ready…';
-    return [resultText(seat), `${germCount(seat.level)} germs, ${speed.toLowerCase()}`, state].filter(Boolean).join('\n\n');
+    return [resultText(seat), `${germCount(seat.level)} germs, ${speed.toLowerCase()}${seat.faster ? ', speeds up' : ''}`, state].filter(Boolean).join('\n\n');
   }
   if (seat.status !== 'playing') return resultText(seat);
   if (room.paused) return 'Paused';

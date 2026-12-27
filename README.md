@@ -12,7 +12,9 @@ a bottle to watch it up close.
 Once two players are ready, the rest have 30 seconds. Then the round starts, and
 anyone who isn't ready sits it out.
 
-Before each round, every player picks their own germ count, speed and weather:
+Before each round, every player picks their own germ count, speed and weather.
+Speeds follow the original NES game, getting faster every ten capsules unless a
+player turns that off.
 
 - **Rain:** clear two or more lines in one go and loose halves fall on another
   rain player. Theirs can fall on you.

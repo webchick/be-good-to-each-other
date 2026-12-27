@@ -12,7 +12,17 @@ export const kindOf = (c) => Math.floor((c - 1) / 3);
 export const colorOf = (c) => (c - 1) % 3;
 
 const at = (x, y) => y * W + x;
-const GRAVITY = [42, 30, 20];
+// Ticks per row from the original NES game (https://tetris.wiki/Dr._Mario#Gravity).
+// Slow, medium and fast start partway down the table; every tenth capsule moves one
+// step along it, up to 49 times.
+const GRAVITY = [
+  70, 68, 66, 64, 62, 60, 58, 56, 54, 52, 50, 48, 46, 44, 42, 40, 38, 36, 34, 32,
+  30, 28, 26, 24, 22, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 10, 9, 9, 8,
+  8, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5,
+  4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1,
+];
+const GRAVITY_START = [15, 25, 31];
+const CAPSULES_PER_SPEEDUP = 10, MAX_SPEEDUPS = 49;
 const SOFT_DROP = 2;
 const REPEAT_DELAY = 11, REPEAT_RATE = 4;
 const BURST_TICKS = 18, SETTLE_TICKS = 5;
@@ -117,10 +127,12 @@ export function capsuleCells({ x, y, o, a, b }) {
 }
 
 export class Bottle {
-  /** emit(name, detail) reports: lock, burst, combo, rain, cleared, out. */
-  constructor({ seed, level = 5, speed = 1, emit = () => {} }) {
+  /** emit(name, detail) reports: faster, lock, burst, combo, rain, cleared, out. */
+  constructor({ seed, level = 5, speed = 1, faster = true, emit = () => {} }) {
     this.emit = emit;
     this.speed = speed;
+    this.faster = faster; // speed up as the round goes on?
+    this.speedups = 0;
     this.capsules = rng(seed); // same capsules for everyone in a round
     this.weather = rng(seed ^ 0x5eed);
     this.board = makeBoard(level, rng(seed + 1));
@@ -152,6 +164,11 @@ export class Bottle {
     this.piece = { x: 3, y: 0, o: 0, ...this.next };
     this.next = this.draw();
     this.dropped++;
+    // As in the original, it happens when the tenth capsule shows up as "next".
+    if (this.faster && this.speedups < MAX_SPEEDUPS && (this.dropped + 1) % CAPSULES_PER_SPEEDUP === 0) {
+      this.speedups++;
+      this.emit('faster');
+    }
     this.phase = 'fall';
   }
 
@@ -217,7 +234,7 @@ export class Bottle {
   }
 
   gravity() {
-    return Math.max(8, Math.round(GRAVITY[this.speed] * 0.96 ** Math.floor(this.dropped / 10)));
+    return GRAVITY[GRAVITY_START[this.speed] + this.speedups];
   }
 
   step() {
@@ -227,7 +244,7 @@ export class Bottle {
         this.move(this.dir, 0);
         this.repeat = REPEAT_RATE;
       }
-      if (++this.timer >= (this.held.down ? SOFT_DROP : this.gravity())) {
+      if (++this.timer >= (this.held.down ? Math.min(SOFT_DROP, this.gravity()) : this.gravity())) {
         this.timer = 0;
         if (!this.move(0, 1)) this.lock();
       }

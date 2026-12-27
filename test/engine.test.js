@@ -149,3 +149,24 @@ test('random play keeps capsule halves paired and the germ count honest', () => 
     assert.ok(b.board.every((c) => !c || colorOf(c) < 3));
   }
 });
+
+test('speeds match the original: a step every tenth capsule, 49 at most', () => {
+  for (const [speed, start, first, end] of [[0, 40, 38, 4], [1, 20, 19, 2], [2, 14, 13, 1]]) {
+    let cues = 0;
+    const b = new Bottle({ seed: 1, level: 0, speed, emit: (name) => { if (name === 'faster') cues++; } });
+    assert.equal(b.gravity(), start);
+    while (b.dropped < 8) b.spawn();
+    assert.equal(b.gravity(), start);
+    b.spawn(); // the tenth is now "next"
+    assert.equal(b.gravity(), first);
+    while (b.dropped < 600) b.spawn();
+    assert.equal(b.gravity(), end);
+    assert.equal(cues, 49);
+  }
+});
+
+test('with speeding up turned off, the speed never changes', () => {
+  const b = new Bottle({ seed: 1, level: 0, speed: 1, faster: false });
+  while (b.dropped < 600) b.spawn();
+  assert.equal(b.gravity(), 20);
+});

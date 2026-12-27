@@ -67,8 +67,8 @@ class Room {
       t: 'room', code: this.code, startsIn: this.clock ? Math.max(0, this.startsAt - Date.now()) : null,
       decidesIn: this.seats.some((s) => s.status === 'deciding') ? Math.max(0, this.decideBy - Date.now()) : null,
       solo: this.solo, phase: this.phase, paused: this.paused,
-      seats: this.seats.map(({ id, owner, name, level, speed, rain, ready, status, place, wins, germs }) =>
-        ({ id, owner: owner.id, name, level, speed, rain, ready, status, place, wins, germs })),
+      seats: this.seats.map(({ id, owner, name, level, speed, faster, rain, ready, status, place, wins, germs }) =>
+        ({ id, owner: owner.id, name, level, speed, faster, rain, ready, status, place, wins, germs })),
     });
   }
 
@@ -76,7 +76,7 @@ class Room {
     if (this.seats.length >= MAX_SEATS) return;
     const id = this.nextSeat++;
     const seat = {
-      id, owner, name: `Player ${id}`, level: 5, speed: 1, rain: true,
+      id, owner, name: `Player ${id}`, level: 5, speed: 1, faster: true, rain: true,
       ready: false, status: 'waiting', place: null, wins: 0, germs: null, rained: 0,
     };
     this.seats.push(seat);
@@ -90,6 +90,7 @@ class Room {
     if (seat.status === 'playing' || seat.status === 'deciding') return;
     if (isInt(prefs.level, 0, MAX_LEVEL)) seat.level = prefs.level;
     if (isInt(prefs.speed, 0, 2)) seat.speed = prefs.speed;
+    if (typeof prefs.faster === 'boolean') seat.faster = prefs.faster;
     if (typeof prefs.rain === 'boolean') seat.rain = prefs.rain;
     if (typeof prefs.ready === 'boolean') seat.ready = prefs.ready;
   }
