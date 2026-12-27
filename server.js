@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 
-const MAX_SEATS = 4, MIN_SEATS = 2, MAX_LEVEL = 20;
+const MAX_SEATS = 4, MAX_LEVEL = 20;
 const MAX_ROOMS = 1000;
 const EMPTY_ROOM_MS = 5 * 60_000;
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // no vowels, no accidental words
@@ -40,8 +40,9 @@ function cleanSnapshot(s) {
 }
 
 class Room {
-  constructor(code) {
+  constructor(code, solo) {
     this.code = code;
+    this.solo = solo; // may start with one player; friends can still join
     this.members = new Set();
     this.seats = [];
     this.phase = 'lobby';
@@ -57,7 +58,7 @@ class Room {
 
   sync() {
     this.send({
-      t: 'room', code: this.code, phase: this.phase, paused: this.paused,
+      t: 'room', code: this.code, solo: this.solo, phase: this.phase, paused: this.paused,
       seats: this.seats.map(({ id, owner, name, level, speed, rain, ready, status, place, wins, germs }) =>
         ({ id, owner: owner.id, name, level, speed, rain, ready, status, place, wins, germs })),
     });
@@ -85,7 +86,7 @@ class Room {
   }
 
   maybeStart() {
-    if (this.phase !== 'lobby' || this.seats.length < MIN_SEATS) return;
+    if (this.phase !== 'lobby' || this.seats.length < (this.solo ? 1 : 2)) return;
     if (!this.seats.every((s) => s.ready)) return;
     this.phase = 'playing';
     this.paused = false;
@@ -110,7 +111,7 @@ class Room {
     if (how === 'cleared') {
       seat.germs = 0;
       seat.place = this.seats.filter((s) => s.status === 'cleared').length;
-      if (seat.place === 1) seat.wins++;
+      if (seat.place === 1 && this.seats.length > 1) seat.wins++; // beating nobody isn't a win
     }
     this.maybeEnd();
   }
@@ -167,7 +168,7 @@ export function createGameServer() {
       if (!mayCreate) return socket.send(JSON.stringify({ t: 'error', message: `There's no room called ${code.slice(0, 8)}. Check the code, or start a new room.` }));
       if (rooms.size >= MAX_ROOMS) return socket.send(JSON.stringify({ t: 'error', message: 'The server is full. Try again in a few minutes.' }));
       code ??= newCode();
-      room = new Room(code);
+      room = new Room(code, message.solo === true);
       rooms.set(code, room);
     }
     if (room.seats.length >= MAX_SEATS) return socket.send(JSON.stringify({ t: 'error', message: `Room ${code} already has four players.` }));

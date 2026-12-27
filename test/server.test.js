@@ -142,3 +142,17 @@ test('garbage input does not take the server down', async () => {
   for (const junk of ['{', 'null', '[]', '{"t":"set"}', '{"t":"add","prefs":null}', '{"t":"join","seats":[null]}']) a.socket.send(junk);
   await a.until(room((m) => m.seats.length === 2));
 });
+
+test('a solo room starts with one player, and friends can still join', async () => {
+  const a = await connect({ solo: true });
+  const { code } = await a.until(room());
+  a.send({ t: 'set', seat: 1, prefs: { ready: true } });
+  await a.until((m) => m.t === 'start');
+  a.send({ t: 'end', seat: 1, how: 'cleared' });
+  const done = await a.until(room((m) => m.phase === 'lobby' && m.seats[0].status === 'cleared'));
+  assert.equal(done.seats[0].wins, 0);
+  const b = await connect({ room: code });
+  assert.equal((await b.until(room())).seats.length, 2);
+  a.send({ t: 'set', seat: 1, prefs: { ready: true } });
+  assert.equal((await a.until(room((m) => m.seats[0].ready))).phase, 'lobby');
+});

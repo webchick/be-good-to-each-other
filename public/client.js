@@ -39,8 +39,7 @@ const send = (message) => socket?.readyState === 1 && socket.send(JSON.stringify
 let audio, soundOn = store.get('sound', true);
 function tone(from, to, length, type = 'triangle', delay = 0) {
   if (!soundOn) return;
-  audio ??= new AudioContext();
-  audio.resume();
+  if (audio?.state !== 'running') return;
   const at = audio.currentTime + delay;
   const osc = audio.createOscillator(), gain = audio.createGain();
   osc.type = type;
@@ -51,6 +50,13 @@ function tone(from, to, length, type = 'triangle', delay = 0) {
   osc.connect(gain).connect(audio.destination);
   osc.start(at);
   osc.stop(at + length);
+}
+// iOS only lets sound start from inside a tap or key press.
+for (const gesture of ['pointerup', 'touchend', 'keydown']) {
+  addEventListener(gesture, () => {
+    audio ??= new AudioContext();
+    if (audio.state !== 'running') audio.resume();
+  }, { passive: true });
 }
 const sounds = {
   lock: () => tone(170, 110, 0.07),
@@ -73,7 +79,7 @@ function connect(join) {
     if ($('paused').open) $('paused').close();
     if (!$('offline').open) $('offline').showModal();
     const seats = mySeats().length ? mySeats() : join.seats;
-    const again = { room: room.code, rejoin: true, seats };
+    const again = { room: room.code, rejoin: true, solo: room.solo, seats };
     setTimeout(() => connect(again), 1500);
   };
 }
@@ -147,12 +153,12 @@ function goHome(error = '') {
   showError(error);
 }
 
-function enter(code) {
+function enter(code, solo = false) {
   const saved = store.get('seats', []);
   const seat = { ...saved[0], name: $('name').value };
   store.set('seats', [seat, ...saved.slice(1)]);
   showError('');
-  connect({ room: code, seats: [seat] });
+  connect({ room: code, solo, seats: [seat] });
 }
 
 $('join').addEventListener('submit', (e) => {
@@ -162,6 +168,7 @@ $('join').addEventListener('submit', (e) => {
   else joinTyped();
 });
 $('enter').addEventListener('click', joinTyped);
+$('solo').addEventListener('click', () => enter(undefined, true));
 function joinTyped() {
   const code = $('code').value.trim().toUpperCase();
   if (code.length === 4) enter(code);
@@ -189,7 +196,7 @@ function updateRoom(next) {
   else if ($('paused').open) $('paused').close();
   if (wasPlaying && !playing) $('feed').textContent = roundSummary();
   if (!playing && !wasPlaying) {
-    $('feed').textContent = room.seats.length < 2 ? 'You need at least two players.'
+    $('feed').textContent = room.seats.length < 2 ? (room.solo ? 'Press “I\'m ready” to play solo.' : 'You need at least two players.')
       : room.seats.every((s) => s.status === 'waiting') ? 'The round starts when everyone is ready.' : $('feed').textContent;
   }
   renderSeats();
@@ -202,12 +209,14 @@ function updateRoom(next) {
 }
 
 function roundSummary() {
+  if (room.seats.length === 1) return room.seats[0].status === 'cleared' ? 'You cleared every germ!' : 'So close. Have another go?';
   const winner = room.seats.find((s) => s.place === 1);
   if (room.seats.length > 1 && room.seats.every((s) => s.status === 'cleared')) return `Everyone cleared their bottle! ${winner?.name ?? ''} was first.`;
   return winner ? `${winner.name} wins the round.` : 'Nobody cleared it this time.';
 }
 
 function resultText(seat) {
+  if (seat.status === 'cleared' && room.seats.length === 1) return 'All clear!';
   if (seat.status === 'cleared') return ['', 'Cleared first!', 'Cleared second', 'Cleared third', 'Cleared fourth'][seat.place];
   if (seat.status === 'out') return `Out with ${seat.germs} left`;
   return '';
@@ -273,23 +282,18 @@ function renderSeats() {
 
 function renderEmpty(list) {
   list.querySelector('.empty')?.remove();
-  list.querySelector('.break')?.remove();
-  if (room.phase === 'playing') {
-    const line = document.createElement('div');
-    line.className = 'break';
-    list.append(line);
-    return;
-  }
-  if (room.seats.length >= 4) return;
+  if (room.phase === 'playing' || room.seats.length >= 4) return;
   const box = document.createElement('div');
   box.className = 'empty';
   const text = document.createElement('p');
-  text.textContent = 'Send a friend the invite link, or share this keyboard.';
+  const touch = matchMedia('(pointer: coarse)').matches; // one set of on-screen buttons, so one player
+  text.textContent = `Send a friend the invite link${touch ? '' : ', or share this keyboard'}.`;
   const add = document.createElement('button');
   add.type = 'button';
   add.textContent = 'Add a player here';
   add.addEventListener('click', () => send({ t: 'add', prefs: { ...store.get('seats', [])[mySeats().length], ready: false } }));
-  box.append(text, add);
+  box.append(text);
+  if (!touch) box.append(add);
   list.append(box);
 }
 

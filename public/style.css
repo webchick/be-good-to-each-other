@@ -12,7 +12,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; min-height: 100dvh; }
+body { margin: 0; min-height: 100dvh; touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 h1, h2, p, dl, dd { margin: 0; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
@@ -43,6 +43,7 @@ h1 { font-size: clamp(2.6rem, 7vw, 4.6rem); line-height: .98; font-weight: 800; 
 .field > input { margin-top: .3rem; }
 .ways { display: flex; align-items: center; gap: .7rem; margin-top: .9rem; }
 .ways #code { width: 6.2em; text-transform: uppercase; letter-spacing: .1em; font-weight: 700; }
+#solo { margin-top: .8rem; }
 #error { min-height: 1.45em; margin-top: .6rem; font-weight: 700; color: #8d1c12; }
 .weather-help { display: grid; grid-template-columns: auto 1fr; gap: .9rem 1.1rem; max-width: 34rem; align-items: center; }
 .weather-help dt { display: flex; align-items: center; gap: .5rem; font-weight: 800; }
@@ -116,10 +117,13 @@ dialog button:not(.primary) { background: var(--sky); }
   .playing #touch { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; touch-action: none; user-select: none; -webkit-user-select: none; }
   #touch button { padding: 0; height: 60px; font-size: 1.4rem; border-radius: 16px; touch-action: none; }
   #touch button:active { background: var(--sun); }
+  #touch, #touch button { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   .keys { display: none; }
+  /* iOS zooms the page when a focused field is smaller than this. */
+  input, select { font-size: 16px !important; }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   #home { grid-template-columns: 1fr; padding-block: 2.5rem; }
   .demo { display: none; }
   .ways { flex-wrap: wrap; }
@@ -129,15 +133,32 @@ dialog button:not(.primary) { background: var(--sky); }
   #feed { order: 9; flex-basis: 100%; min-height: 1.45em; }
   .seat { width: 230px; }
   .seat.mine { order: -1; }
-  /* Mid-round: your own bottle large, everyone else in a strip above it. */
-  .playing #seats { gap: .5rem .8rem; align-items: end; align-content: center; }
-  .playing .seat.mine { order: 2; width: clamp(150px, (100dvh - 415px) / 2, 78vw); }
-  .playing .seat:not(.mine) { width: 60px; }
+  /* Mid-round: your own bottle large, everyone else small in a column beside it. */
+  .playing .code, .playing #invite { display: none; }
+  .playing #seats { display: grid; grid-auto-columns: auto; gap: .4rem .8rem; align-content: center; }
+  .playing .seat.mine { grid-area: 1 / 1 / span 3; width: clamp(120px, (100dvh - 275px) / 2, 100vw - 100px); }
+  .playing .seat:not(.mine) { grid-column: 2; width: 48px; }
+  .playing .shoulders { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .playing .neck { width: 64px; height: 36px; padding: 5px 4px; }
+  .playing .weather svg { width: 34px; height: 28px; }
   .playing .seat:not(.mine) .shoulders { display: none; }
   .playing .seat:not(.mine) .name { font-size: .75rem; }
   .playing .seat:not(.mine) .wins { display: none; }
   .playing .seat:not(.mine) .glass { border-width: 3px; border-radius: 10px; }
   .playing .seat:not(.mine) .note { font-size: .7rem; padding: .2rem; }
   .playing .seat:not(.mine) .keys { display: none; }
-  .playing .break { order: 1; flex-basis: 100%; }
+}
+
+/* Phone held sideways: bottles in the middle, a thumb on each side. */
+@media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  .playing #touch {
+    position: fixed; inset: auto max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+    grid-template-columns: repeat(3, 56px) 1fr repeat(2, 56px); pointer-events: none;
+  }
+  #touch button { pointer-events: auto; }
+  #touch [data-action=ccw] { grid-column: 5; }
+  .playing #seats { display: flex; flex-wrap: nowrap; align-items: end; }
+  .playing .seat.mine { width: clamp(100px, (100dvh - 155px) / 2, 180px); }
+  .playing #feed { order: 0; flex-basis: 0; }
+  .playing .weather { visibility: hidden; }
 }
