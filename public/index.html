@@ -24,7 +24,7 @@
   <main id="home">
     <section class="intro">
       <h1>Be Good to Each Other</h1>
-      <p class="lede">Two to four players, one bottle of germs each. Line up four of a color to clear them. First to zero wins.</p>
+      <p class="lede">Two to four players, one bottle of germs each. First to clear them all wins.</p>
       <form id="join">
         <label class="field">Your name
           <input id="name" maxlength="14" autocomplete="nickname" placeholder="Player">
@@ -35,16 +35,29 @@
           <label class="sr" for="code">Room code</label>
           <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE">
           <button type="button" id="enter">Join</button>
+          <span>or</span>
+          <button type="button" id="solo">Play solo</button>
         </div>
-        <button type="button" id="solo">Play solo</button>
         <p id="error" role="alert"></p>
       </form>
-      <dl class="weather-help">
-        <dt><svg><use href="#cloud"/></svg>Rain</dt>
-        <dd>Clear two or more lines in one go and loose halves fall on another player. Theirs can fall on you.</dd>
-        <dt><svg><use href="#umbrella"/></svg>Umbrella</dt>
-        <dd>No rain in, no rain out. Just you and the germs. Everyone picks for themselves.</dd>
-      </dl>
+      <section id="how" class="how">
+        <h2>How to play</h2>
+        <ul>
+          <li>Line up four or more of a color, across or down. Germs and capsule halves both count.</li>
+          <li>Loose halves fall after a clear, and can set off another one.</li>
+          <li>Clear every germ first, or be the last one standing, to win. If your bottle fills to the neck, you're out.</li>
+        </ul>
+        <div class="keyboard">
+          <p><kbd>←</kbd> <kbd>→</kbd> move, <kbd>↓</kbd> drop faster, <kbd>↑</kbd> or <kbd>/</kbd> turn, <kbd>Esc</kbd> pause</p>
+          <p>Sharing a keyboard? Player 2 uses <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> and turns with <kbd>W</kbd> or <kbd>Q</kbd>. Everyone's keys are shown under their bottle.</p>
+        </div>
+        <dl class="weather-help">
+          <dt><svg><use href="#cloud"/></svg>Rain</dt>
+          <dd>Clear two or more lines in one go and loose halves fall on another player. Theirs can fall on you.</dd>
+          <dt><svg><use href="#umbrella"/></svg>Umbrella</dt>
+          <dd>No rain in, no rain out. Just you and the germs. Everyone picks for themselves.</dd>
+        </dl>
+      </section>
     </section>
     <div class="glass demo" aria-hidden="true"><canvas id="demo"></canvas></div>
   </main>
@@ -54,6 +67,7 @@
       <p class="code">Room <strong id="room-code"></strong></p>
       <button type="button" id="invite">Copy invite link</button>
       <p id="feed" role="status"></p>
+      <button type="button" id="help">How to play</button>
       <button type="button" id="pause">Pause</button>
       <button type="button" id="sound" aria-pressed="true">Sound on</button>
       <button type="button" id="leave">Leave</button>
@@ -78,6 +92,16 @@
     <p>Everyone else is out. Want to finish your bottle?</p>
     <button type="button" id="keep" class="primary">Keep playing</button>
     <button type="button" id="finish"></button>
+  </dialog>
+  <dialog id="helping" aria-label="How to play"><div></div><button type="button" class="primary">Got it</button></dialog>
+  <dialog id="results" aria-labelledby="results-title">
+    <canvas aria-hidden="true"></canvas>
+    <div>
+      <h2 id="results-title"></h2>
+      <p></p>
+      <ol></ol>
+      <button type="button" class="primary"></button>
+    </div>
   </dialog>
   <dialog id="zoom" aria-labelledby="zoom-name">
     <header><h2 id="zoom-name"></h2><span class="germs"><b></b> germs</span></header>

@@ -151,3 +151,20 @@ export function drawNext(canvas, next) {
   drawCell(g, cell(LEFT, next[0]), x, y, s, 0);
   drawCell(g, cell(RIGHT, next[1]), x + s, y, s, 0);
 }
+
+/** Capsules tumbling down the whole screen, for a win. */
+export function drawParty(canvas, time) {
+  const [g, w, h] = fit(canvas);
+  if (!w) return;
+  const s = Math.max(w, h) / 34;
+  for (let i = 0; i < 48; i++) {
+    const speed = 0.09 + ((i * 0.569840) % 1) * 0.12; // screens per second
+    const y = ((((i * 0.754878) % 1) + (time / 1000) * speed) % 1) * (h + s * 4) - s * 2;
+    g.save();
+    g.translate(((i * 0.381966) % 1) * w, y);
+    g.rotate(i + (time / 1000) * (i % 2 ? 1 : -1) * (0.6 + speed * 5));
+    drawCell(g, cell(LEFT, i % 3), -s, -s / 2, s, 0);
+    drawCell(g, cell(RIGHT, Math.floor(i / 3) % 3), 0, -s / 2, s, 0);
+    g.restore();
+  }
+}

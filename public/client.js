@@ -1,9 +1,10 @@
 import { Bottle, TICKS_PER_SECOND, germCount } from './engine.js';
-import { drawBottle, drawNext } from './render.js';
+import { drawBottle, drawNext, drawParty } from './render.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1000 / TICKS_PER_SECOND;
 const SHOWER_MS = 900;
+const RESULTS_MS = 7000;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // One set of keys per player sharing this device, in seat order.
@@ -80,7 +81,7 @@ function connect(join) {
     if (leaving) return;
     if (!room) return showError("Can't reach the game server. Check that it's running, then try again.");
     games.clear();
-    for (const id of ['paused', 'decide', 'zoom']) if ($(id).open) $(id).close();
+    for (const id of ['paused', 'decide', 'zoom', 'results', 'helping']) if ($(id).open) $(id).close();
     if (!$('offline').open) $('offline').showModal();
     const seats = mySeats().length ? mySeats() : join.seats;
     const again = { room: room.code, rejoin: true, solo: room.solo, seats };
@@ -108,6 +109,7 @@ function receive(message) {
 }
 
 function startRound(seed) {
+  for (const id of ['results', 'helping']) if ($(id).open) $(id).close();
   games.clear();
   snapshots.clear();
   showers.clear();
@@ -207,6 +209,7 @@ function updateRoom(next) {
     $('feed').textContent = roundSummary();
   }
   updateLastStand(before);
+  if (wasPlaying) updateResults(before);
   if (!playing && !wasPlaying) {
     $('feed').textContent = room.seats.length < 2 ? (room.solo ? 'Press “I\'m ready” to play solo.' : 'You need at least two players.')
       : lobbyEnds !== null ? 'Starting soon with whoever is ready.'
@@ -242,6 +245,53 @@ function updateLastStand(before) {
   // Watching ends when the round does, or if that player leaves.
   if ($('zoom').open && (room.phase !== 'playing' || !canWatch(room.seats.find((s) => s.id === zoomed)))) $('zoom').close();
 }
+
+/** Everyone who played gets a moment with the result before the menu comes back. */
+function updateResults(before) {
+  const mine = mySeats();
+  const winner = room.seats.find((s) => s.place === 1);
+  const youWon = winner?.owner === me;
+  const name = youWon && mine.length === 1 ? 'You' : winner?.name;
+  if (room.phase === 'lobby') {
+    const played = room.seats.filter((s) => s.status !== 'waiting');
+    if (!mine.some((s) => s.status !== 'waiting')) return; // sat this one out
+    const solo = played.length === 1 && played[0].status !== 'survived';
+    const allClear = played.every((s) => s.status === 'cleared');
+    if (solo) {
+      return allClear ? showResults('You did it!', 'Every last germ is gone.', [], true)
+        : showResults('So close!', `Just ${played[0].germs} ${played[0].germs === 1 ? 'germ' : 'germs'} left.`, [], false);
+    }
+    const order = played.sort((a, b) => (a.place ?? 9) - (b.place ?? 9) || a.germs - b.germs);
+    return showResults(winner ? `${name} won!` : 'Round over', allClear ? 'And everyone cleared their bottle!' : '', order, Boolean(winner));
+  }
+  // Won while others play on. Don't cover the screen if one of them is on this device.
+  const justWon = youWon && winner.status === 'cleared' && before.seats.find((s) => s.id === winner.id)?.status === 'playing';
+  if (justWon && !mine.some(inRound)) showResults(`${name} won!`, 'The others are still playing.', [], true, 'Watch them finish');
+}
+
+let resultsTimer;
+function showResults(title, detail, order, party, button = 'Next round') {
+  const el = $('results');
+  el.querySelector('h2').textContent = title;
+  el.querySelector('p').textContent = detail;
+  el.querySelector('ol').replaceChildren(...order.map((seat) => {
+    const row = document.createElement('li');
+    const name = document.createElement('b');
+    name.textContent = seat.name;
+    row.append(name, resultText(seat));
+    return row;
+  }));
+  el.querySelector('button').textContent = button;
+  el.classList.toggle('party', party);
+  if (!el.open) el.showModal();
+  clearTimeout(resultsTimer);
+  resultsTimer = setTimeout(() => el.close(), RESULTS_MS);
+}
+$('results').querySelector('button').addEventListener('click', () => $('results').close());
+
+$('helping').querySelector('div').append(...$('how').cloneNode(true).children);
+$('helping').querySelector('button').addEventListener('click', () => $('helping').close());
+$('help').addEventListener('click', () => $('helping').showModal());
 
 const inRound = (seat) => seat?.status === 'playing' || seat?.status === 'deciding';
 const canWatch = (seat) => inRound(seat) && seat.owner !== me && !mySeats().some(inRound);
@@ -508,6 +558,7 @@ function frame() {
   advance();
   draw();
   drawZoom();
+  if ($('results').open && !calm.matches && $('results').classList.contains('party')) drawParty($('results').querySelector('canvas'), performance.now());
   if (decideEnds !== null) $('finish').textContent = `End the round (${Math.max(0, Math.ceil((decideEnds - performance.now()) / 1000))})`;
   requestAnimationFrame(frame);
 }
