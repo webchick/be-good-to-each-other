@@ -60,6 +60,7 @@
         <p id="error" role="alert"></p>
       </form>
       <button type="button" class="help">How to play</button>
+      <button type="button" class="scores" hidden>High scores</button>
       <p class="source"><a href="https://github.com/webchick/be-good-to-each-other">Free and open source: get the code</a></p>
     </section>
     <div class="glass demo" aria-hidden="true"><canvas id="demo"></canvas></div>
@@ -71,6 +72,7 @@
       <button type="button" id="invite">Copy invite link</button>
       <p id="feed" role="status"></p>
       <button type="button" class="help">How to play</button>
+      <button type="button" class="scores" hidden>High scores</button>
       <button type="button" id="pause">Pause</button>
       <button type="button" id="sound" aria-pressed="true">Sound on</button>
       <button type="button" class="theme" aria-label="Dark mode"><svg class="moon"><use href="#moon"/></svg><svg class="sun"><use href="#sun"/></svg></button>
@@ -105,6 +107,7 @@
         <li>{{ruleMatch}}</li>
         <li>{{ruleFall}}</li>
         <li>{{ruleWin}}</li>
+        <li>Every {{germ}} scores, and more at faster speeds. Each extra one in the same move is worth double the last.</li>
       </ul>
       <div class="keyboard">
         <p><kbd>←</kbd> <kbd>→</kbd> move, <kbd>↓</kbd> drop faster, <kbd>↑</kbd> or <kbd>/</kbd> turn, <kbd>Esc</kbd> pause</p>
@@ -128,12 +131,25 @@
     <div>{{challengeSwitches}}</div>
     <button type="button" class="primary">Done</button>
   </dialog>
+  <dialog id="board" aria-labelledby="board-title">
+    <button type="button" class="x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <h2 id="board-title" tabindex="-1" autofocus>High scores</h2>
+    <p>From everyone playing with your family link.</p>
+    <p id="board-note" role="status"></p>
+    <table>
+      <thead><tr><th scope="col"><span class="sr">Rank</span></th><th scope="col">Name</th><th scope="col">Score</th><th scope="col">Speed</th><th scope="col"><span class="sr">Challenges</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <button type="button" class="primary">Done</button>
+    <button type="button" id="share">Copy family link</button>
+  </dialog>
   <dialog id="results" aria-labelledby="results-title">
     <canvas aria-hidden="true"></canvas>
     <div>
       <h2 id="results-title"></h2>
       <p></p>
       <ol></ol>
+      <p class="rank" role="status"></p>
       <button type="button" class="primary"></button>
     </div>
   </dialog>
@@ -148,7 +164,7 @@
 
   <template id="seat">
     <article class="seat">
-      <header><h2 class="name"></h2><span class="wins"></span></header>
+      <header><h2 class="name"></h2><span class="wins"></span><span class="score" hidden></span></header>
       <p class="wind"></p>
       <div class="shoulders">
         <span class="weather"><svg><use/></svg><span class="sr"></span></span>

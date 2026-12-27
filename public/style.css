@@ -61,6 +61,7 @@ input::placeholder { color: var(--hint); }
 :root[data-theme=dark] .theme .moon, :root:not([data-theme=dark]) .theme .sun { display: none; }
 
 /* Home */
+#home .help { margin-right: .3rem; }
 #home > .theme { position: absolute; top: .7rem; right: 1rem; }
 #home {
   max-width: 1160px; min-height: 100dvh; margin: auto; padding: 1.2rem 1.25rem;
@@ -103,6 +104,7 @@ kbd { display: inline-block; min-width: 1.8em; padding: 0 .4em; border-radius: 6
 .seat > header { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
 .name { font-size: 1.2rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seat:not(.mine) .name { color: var(--ink-soft); }
+.score { font-size: .95rem; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .wins { font-size: .9rem; font-weight: 700; white-space: nowrap; }
 .shoulders { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; }
 .weather svg { display: block; width: 46px; height: 38px; margin-bottom: 4px; }
@@ -197,11 +199,24 @@ dialog button:not(.primary) { background: var(--sky); }
 .challenge span { grid-area: 2 / 1 / auto / -1; }
 .challenge input { grid-area: 1 / 3; }
 
+#board { width: min(30rem, 100vw - 2rem); text-align: left; }
+#board h2 { margin-bottom: .3rem; }
+#board-note:not(:empty) { margin-top: 1.1rem; font-weight: 700; }
+#board table { width: 100%; margin-top: 1rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#board th { font-size: .85rem; color: var(--ink-soft); }
+#board :is(td, th) { padding: .4rem .5rem; text-align: left; }
+#board :is(td, th):nth-child(3) { text-align: right; }
+#board td { border-top: 2px solid var(--sky); }
+#board td:nth-child(-n+3) { font-weight: 800; }
+#board :is(td, th):nth-child(2) { width: 45%; overflow-wrap: anywhere; }
+#board td svg { display: block; width: 26px; height: 22px; }
+#board > button:not(.x) { margin-top: 1.4rem; }
+
 #helping { text-align: left; background: var(--sky); }
 #helping h2 { margin: 0; }
-:is(#helping, #challenges) h2 { outline: 0; } /* focused on opening, so a long panel starts at the top */
+:is(#helping, #challenges, #board) h2 { outline: 0; } /* focused on opening, so a long panel starts at the top */
 #helping > .primary { margin-top: 1.4rem; }
-.playing .help { display: none; }
+.playing :is(.help, .scores) { display: none; }
 
 #results { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 1.5rem; background: rgb(20 36 58 / .9); color: #fff; overflow: hidden; }
 #results[open] { display: grid; place-items: center; }
@@ -212,8 +227,11 @@ dialog button:not(.primary) { background: var(--sky); }
 #results h2 { margin: 0 0 .4rem; font-size: clamp(2.8rem, 9vw, 5.5rem); font-weight: 800; line-height: 1; letter-spacing: -.02em; color: var(--sun); overflow-wrap: anywhere; }
 #results p { font-size: 1.15rem; font-weight: 700; }
 #results ol { display: grid; gap: .4rem; margin: 1.2rem 0 0; padding: 0; list-style: none; }
+#results .rank { margin-top: 1rem; color: var(--sun); white-space: pre-line; }
+#results .rank:empty { display: none; }
 #results ol:empty { display: none; }
-#results li { display: flex; justify-content: space-between; gap: 1.5rem; }
+#results li { display: flex; justify-content: space-between; gap: 1.5rem; text-align: right; white-space: pre-line; }
+#results li b { text-align: left; }
 #results button { margin-top: 1.5rem; }
 @media (prefers-reduced-motion: no-preference) {
   #results[open] > div { animation: pop .35s cubic-bezier(.2, 1.4, .4, 1); }
@@ -236,7 +254,8 @@ dialog button:not(.primary) { background: var(--sky); }
   .demo { display: none; }
   .weather-help { grid-template-columns: 1fr; gap: .2rem; }
   .weather-help dd { margin-bottom: .6rem; }
-  #helping { padding: 1.3rem 1.4rem; }
+  :is(#helping, #board) { padding: 1.3rem 1.4rem; }
+  #board :is(td, th) { padding-inline: .3rem; }
   .ways { flex-wrap: wrap; }
   #room { padding: .6rem; gap: .5rem; }
   .bar { gap: .4rem; font-size: .85rem; }
@@ -254,7 +273,7 @@ dialog button:not(.primary) { background: var(--sky); }
   .playing .weather svg { width: 34px; height: 28px; }
   .playing .seat:not(.mine) :is(.shoulders, .wind) { display: none; }
   .playing .seat:not(.mine) .name { font-size: .75rem; }
-  .playing .seat:not(.mine) .wins { display: none; }
+  .playing .seat:not(.mine) :is(.wins, .score) { display: none; }
   .playing .seat:not(.mine) .glass { border-width: 3px; border-radius: 10px; }
   .playing .seat:not(.mine) .note { font-size: .7rem; padding: .2rem; }
   .playing .seat:not(.mine) .keys { display: none; }

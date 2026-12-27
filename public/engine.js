@@ -14,6 +14,12 @@ const REPEAT_DELAY = 11, REPEAT_RATE = 4;
 const BURST_TICKS = 18, SETTLE_TICKS = 5, GUST_TICKS = 40;
 export const PIECES_PER_GUST = 8;
 
+/**
+ * Only germs score. Faster speeds are worth more, and each extra germ in the same
+ * move is worth double the one before, up to the sixth.
+ */
+export const germPoints = (nth, speed) => 100 * (speed + 1) * 2 ** (Math.min(nth, 6) - 1);
+
 export function rng(seed) {
   let s = seed >>> 0;
   return () => {
@@ -157,6 +163,8 @@ export function createEngine(rules) {
       this.repeat = 0;
       this.timer = 0;
       this.combo = [];
+      this.score = 0;
+      this.popped = 0; // germs so far in this move
       this.pending = [];
       this.raining = false; // is what's falling now someone else's rain?
       this.rained = false;  // at most one shower and one gust per turn
@@ -315,7 +323,10 @@ export function createEngine(rules) {
       const hit = new Set(runs.flatMap((run) => run.cells));
       for (const i of hit) {
         const kind = kindOf(this.board[i]);
-        if (kind === GERM) this.germs--;
+        if (kind === GERM) {
+          this.germs--;
+          this.score += germPoints(++this.popped, this.speed);
+        }
         const other = i + partner[kind];
         if (partner[kind] && !hit.has(other)) {
           this.board[other] = cell(SINGLE, colorOf(this.board[other]));
@@ -333,6 +344,7 @@ export function createEngine(rules) {
       // Matches made by someone else's rain don't rain back.
       if (this.combo.length >= 2 && !this.raining) this.emit('combo', this.combo.slice(0, 4));
       this.combo = [];
+      this.popped = 0;
       this.raining = false;
       if (this.pending.length && !this.rained) return this.shower();
       if (this.challenges.has('wind') && !this.blown && this.dropped % PIECES_PER_GUST === 0) return this.gust();
@@ -368,6 +380,7 @@ export function createEngine(rules) {
         piece: p && [p.x, p.y, p.o, p.a, p.b],
         next: [this.next.a, this.next.b],
         germs: this.germs,
+        score: this.score,
         pending: this.pending.length,
         // Which way the wind will blow, and in how many pieces. 0 means it's blowing now.
         ...(this.challenges.has('wind') && { wind: [this.windDir, this.phase === 'gust' ? 0 : this.windIn()] }),

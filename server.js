@@ -4,16 +4,18 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { WebSocketServer } from 'ws';
-import { BURST, PIECES_PER_GUST, cell } from './public/engine.js';
+import { BURST, PIECES_PER_GUST, cell, germPoints } from './public/engine.js';
 import { CHALLENGES } from './public/challenges.js';
+import { openScores } from './scores.js';
 
 const MAX_SEATS = 4;
 const MAX_ROOMS = 1000;
 const MAX_REMEMBERED = 20; // departed players per room
 const READY_MS = 30_000;
 const DECIDE_MS = 20_000;
+const MIN_ROUND_MS = 3000; // the countdown alone takes this long
 const EMPTY_ROOM_MS = 5 * 60_000;
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // no vowels, no accidental words
 
@@ -67,6 +69,14 @@ const BOARD_CHARACTERS = new RegExp(`^[0-${String.fromCharCode(48 + cell(BURST, 
 const isInt = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
 const isColors = (list, lo, hi) =>
   Array.isArray(list) && isInt(list.length, lo, hi) && list.every((c) => isInt(c, 0, 2));
+
+/** Could someone have scored this? Browsers report their own scores, so rule out the impossible. */
+export function believable({ score, speed, popped }) {
+  let most = 0;
+  for (let nth = 1; nth <= popped; nth++) most += germPoints(nth, speed); // all in one move
+  return score % germPoints(1, speed) === 0 && score >= popped * germPoints(1, speed) && score <= most;
+}
+
 const cleanName = (name) =>
   typeof name === 'string' ? name.replace(/\p{C}/gu, '').trim().slice(0, 14) : '';
 
@@ -81,7 +91,9 @@ function cleanSnapshot(s, rules) {
     if (!isInt(x, 0, width - 1) || !isInt(y, 0, height - 1) || !isInt(o, 0, 3) || !isColors([a, b], 2, 2)) return null;
   }
   if (!isColors(s.next, 2, 2) || !isInt(s.germs, 0, rules.germs(rules.maxLevel)) || !isInt(s.pending, 0, 999)) return null;
-  const snapshot = { board: s.board, piece, next: s.next, germs: s.germs, pending: s.pending };
+  const score = s.score ?? 0; // a page opened before scoring existed doesn't send one
+  if (!isInt(score, 0, 1e7)) return null;
+  const snapshot = { board: s.board, piece, next: s.next, germs: s.germs, score, pending: s.pending };
   if (s.wind !== undefined) {
     if (!Array.isArray(s.wind) || s.wind.length !== 2) return null;
     const [dir, wait] = s.wind;
@@ -92,7 +104,8 @@ function cleanSnapshot(s, rules) {
 }
 
 class Room {
-  constructor(code, { rules, solo, readyMs, decideMs }) {
+  constructor(code, { rules, solo, readyMs, decideMs, record }) {
+    this.record = record; // called with each seat as its round ends
     this.code = code;
     this.rules = rules;
     this.solo = solo; // may start with one player; friends can still join
@@ -123,8 +136,8 @@ class Room {
       decidesIn: this.seats.some((s) => s.status === 'deciding') ? Math.max(0, this.decideBy - Date.now()) : null,
       winner: this.winner, starters: this.starters,
       solo: this.solo, phase: this.phase, paused: this.paused,
-      seats: this.seats.map(({ id, owner, name, level, speed, faster, rain, challenges, ready, status, place, wins, germs }) =>
-        ({ id, owner: owner.id, name, level, speed, faster, rain, challenges, ready, status, place, wins, germs })),
+      seats: this.seats.map(({ id, owner, name, level, speed, faster, rain, challenges, ready, status, place, wins, germs, score }) =>
+        ({ id, owner: owner.id, name, level, speed, faster, rain, challenges, ready, status, place, wins, germs, score })),
     });
   }
 
@@ -133,7 +146,7 @@ class Room {
     const id = this.nextSeat++;
     const seat = {
       id, owner, name: `Player ${id}`, level: this.rules.defaultLevel, speed: 1, faster: true, rain: true, challenges: [],
-      ready: false, status: 'waiting', place: null, wins, germs: null, rained: 0,
+      ready: false, status: 'waiting', place: null, wins, germs: null, score: 0, rained: 0,
     };
     this.seats.push(seat);
     if (this.clock) this.startClock(); // give a newcomer the full time
@@ -179,12 +192,13 @@ class Room {
     this.stopClock();
     this.phase = 'playing';
     this.paused = false;
+    this.startedAt = Date.now();
     this.starters = this.seats.filter((s) => s.ready).length;
     this.winner = null;
     this.finishers = 0;
     for (const s of this.seats) {
       Object.assign(s, s.ready
-        ? { status: 'playing', germs: this.rules.germs(s.level), rained: 0 }
+        ? { status: 'playing', germs: this.rules.germs(s.level), score: 0, rained: 0 }
         : { status: 'waiting', germs: null });
       s.ready = false;
       s.place = null;
@@ -209,6 +223,7 @@ class Room {
     }
     // Someone who had already won as the last one standing keeps that win.
     seat.status = how === 'out' && seat.place ? 'survived' : how;
+    this.record(seat, this);
     this.update();
   }
 
@@ -242,6 +257,7 @@ class Room {
     if (seat.status !== 'deciding') return;
     clearTimeout(this.decision);
     seat.status = keepPlaying ? 'playing' : 'survived';
+    if (!keepPlaying) this.record(seat, this);
     this.update();
     this.sync();
   }
@@ -260,14 +276,43 @@ class Room {
   }
 }
 
-export async function createGameServer({ edition = 'pills', readyMs = READY_MS, decideMs = DECIDE_MS } = {}) {
+export async function createGameServer({ edition = 'pills', readyMs = READY_MS, decideMs = DECIDE_MS, minRoundMs = MIN_ROUND_MS, familyKey, databaseUrl } = {}) {
   const { rules, words, files } = await loadEdition(edition);
   await renderPage({ rules, words }); // fail now, not on the first visit, if a word is missing
   const rooms = new Map();
+
+  // Only people with the family link can see the board or add to it.
+  const scores = familyKey ? openScores(edition, databaseUrl) : null;
+  const digest = (text) => createHash('sha256').update(String(text)).digest();
+  const isFamily = (key) => Boolean(scores) && timingSafeEqual(digest(key), digest(familyKey));
+
+  async function record(seat, room) {
+    const { id, owner, name, score, level, speed, challenges } = seat;
+    const popped = rules.germs(level) - seat.germs;
+    if (!owner.family || !score || Date.now() - room.startedAt < minRoundMs || !believable({ score, speed, popped })) return;
+    try {
+      const rank = await scores.add({ name, score, level, speed, challenges: [...challenges] });
+      if (owner.readyState === 1) owner.send(JSON.stringify({ t: 'scored', seat: id, rank }));
+    } catch (error) {
+      console.error('A score was not saved:', error.message);
+    }
+  }
+
+  async function sendScores(req, res) {
+    const reply = (status, body) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+    if (!isFamily(req.headers['x-family'])) return reply(403, {});
+    try {
+      reply(200, { scores: await scores.top() });
+    } catch (error) {
+      console.error('The scores could not be read:', error.message);
+      reply(503, {});
+    }
+  }
   let nextSocket = 1;
 
   const http = createServer(async (req, res) => {
     const path = req.url.split('?')[0];
+    if (path === '/scores' && req.method === 'GET') return sendScores(req, res);
     const file = path === '/' ? [null, 'text/html; charset=utf-8'] : Object.hasOwn(files, path) && files[path];
     if (!file || (req.method !== 'GET' && req.method !== 'HEAD')) {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
@@ -298,12 +343,13 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
       if (!mayCreate) return socket.send(JSON.stringify({ t: 'error', message: `There's no room called ${code.slice(0, 8)}. Check the code, or start a new room.` }));
       if (rooms.size >= MAX_ROOMS) return socket.send(JSON.stringify({ t: 'error', message: 'The server is full. Try again in a few minutes.' }));
       code ??= newCode();
-      room = new Room(code, { rules, solo: message.solo === true, readyMs, decideMs });
+      room = new Room(code, { rules, solo: message.solo === true, readyMs, decideMs, record });
       rooms.set(code, room);
     }
     if (room.seats.length >= MAX_SEATS) return socket.send(JSON.stringify({ t: 'error', message: `Room ${code} already has four players.` }));
     socket.room = room;
     room.members.add(socket);
+    socket.family = isFamily(message.family);
     socket.send(JSON.stringify({ t: 'welcome', you: socket.id }));
     const seats = Array.isArray(message.seats) && message.seats.length ? message.seats.slice(0, MAX_SEATS) : [{}];
     // The key is private to one browser tab, so only its owner can claim these wins.
@@ -346,6 +392,7 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
       const snapshot = cleanSnapshot(message.snapshot, rules);
       if (!snapshot) return;
       seat.germs = snapshot.germs;
+      seat.score = snapshot.score;
       const text = JSON.stringify({ t: 'board', seat: seat.id, snapshot });
       for (const other of room.members) if (other !== socket && other.readyState === 1) other.send(text);
     } else if (message.t === 'combo') {
@@ -381,16 +428,23 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
       if (!room.members.size && Date.now() - room.emptySince > EMPTY_ROOM_MS) rooms.delete(code);
     }
   }, 10_000);
-  http.on('close', () => clearInterval(sweep));
+  http.on('close', () => { clearInterval(sweep); scores?.close(); });
   return { http, sockets };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   const edition = process.env.EDITION || 'pills';
-  const { http } = await createGameServer({ edition });
+  let familyKey = process.env.FAMILY_KEY;
+  const databaseUrl = process.env.DATABASE_URL;
+  if (familyKey && familyKey.length < 16) {
+    console.error('FAMILY_KEY is too short to be private, so high scores are off. Use 16 characters or more.');
+    familyKey = undefined;
+  }
+  const { http } = await createGameServer({ edition, familyKey, databaseUrl });
   http.listen(port, () => {
     console.log(`Be Good to Each Other (${edition}) is running at http://localhost:${port}`);
+    console.log(!familyKey ? 'High scores are off: FAMILY_KEY is not set.' : databaseUrl ? 'High scores are saved in the database.' : 'High scores only last until the server stops: DATABASE_URL is not set.');
     for (const nets of Object.values(networkInterfaces())) {
       for (const net of nets) {
         if (net.family === 'IPv4' && !net.internal) console.log(`  on your network: http://${net.address}:${port}`);

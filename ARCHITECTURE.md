@@ -1,8 +1,8 @@
 # How it's built
 
 One Node process serves a web page and keeps everyone in a room in step over
-WebSockets. There is no database, no build step and no framework. The only
-dependency is `ws`.
+WebSockets. There is no build step and no framework. The only dependencies are `ws`,
+and `pg` for the optional high score board.
 
 ```
   Ada's browser                 server.js                  Cy's browser
@@ -16,7 +16,7 @@ dependency is `ws`.
 **The main idea: each browser plays its own board, and the server referees the
 rest.** Your moves never wait for the network, so a slow connection only delays
 how you see other people. The price is that the server trusts what browsers
-report. That is fine among friends, but a public leaderboard would need the
+report. That is fine among family, but a public leaderboard would need the
 server to check each game.
 
 ## The files
@@ -24,6 +24,7 @@ server to check each game.
 | File | What it does |
 |---|---|
 | `server.js` | Serves the files. Runs rooms: seats, starting, pausing, rain, winners. |
+| `scores.js` | The high score board, in Postgres or in memory. |
 | `public/engine.js` | The game itself. No screen, no network. |
 | `public/client.js` | Connects the engine to the server, keys, touch, sound and page. |
 | `public/challenges.js` | The list of challenge modes. |
@@ -92,6 +93,31 @@ happening, add what they need to `snapshot()`, and check it in `cleanSnapshot()`
 Keep them fair: anything random should come from the round's seed, so everyone who
 picks a challenge faces the same one.
 
+## Scores
+
+Only germs score. One is worth 100 points on slow, 200 on medium and 300 on fast, and
+each extra germ in the same move, chain reactions included, doubles the last, up to
+the sixth. `germPoints()` in `engine.js` is the whole rule.
+
+The high score board is for one family. Two environment variables turn it on:
+
+| Variable | Without it |
+|---|---|
+| `FAMILY_KEY`: any private text of 16 characters or more | No board, and no sign of one |
+| `DATABASE_URL`: a Postgres address | Scores last until the server stops |
+
+- **The family link** is the site's address with `#family=<the key>`. The page keeps the
+  key on that device and removes it from the address bar, so room invites don't carry
+  it. Browsers never send the part after `#`, so it stays out of server logs.
+- **Who counts:** a player's score is saved if their own device has the key. Others in
+  the same room play as usual.
+- **To lock out an old link,** change `FAMILY_KEY` and share the new one. Scores stay.
+- **When a round ends** for a player, the server saves their score and sends back its
+  rank. It skips scores that are impossible for the germs cleared or the time taken,
+  but a determined cheat could still send a believable one.
+- **If the database is down,** games go on. Saving is retried for a few seconds.
+- Each edition has its own board, in the same table.
+
 ## The engine
 
 `createEngine(rules)` returns a `Bottle` class. A bottle is a small state machine
@@ -134,7 +160,7 @@ All are JSON with a `t` for type.
 
 | Browser to server | Meaning |
 |---|---|
-| `join` | Enter or create a room |
+| `join` | Enter or create a room, with the family key if there is one |
 | `add`, `remove` | Another player on this device |
 | `set` | Name, level, speed, speeding up, rain, challenges, ready |
 | `board` | A snapshot of my board |
@@ -150,6 +176,7 @@ All are JSON with a `t` for type.
 | `start` | Begin, with this seed |
 | `board` | Someone else's snapshot |
 | `rain` | Who rained on whom, and the colors |
+| `scored` | Where your score landed on the family board |
 | `error` | Couldn't join, and why |
 
 The server checks the shape and range of what it receives, and that a player only
@@ -164,7 +191,7 @@ acts for their own seats.
 - The page keeps trying to reconnect. A private key held by each browser tab lets a
   returning player get their win count back.
 - Rooms live in memory. An empty one is kept for 5 minutes. **Restarting or deploying
-  the server ends every round and clears win counts.** This is also why it must run
+  the server ends every round and clears win counts.** High scores are safe. This is also why it must run
   as a single instance.
 
 ## Hosting
@@ -177,4 +204,5 @@ would then update together from one push.
 
 `npm test` runs everything in a few seconds. The engine tests include random play
 that checks the board never becomes inconsistent. The server tests start a real
-server and connect real sockets to it.
+server and connect real sockets to it. To test the board against Postgres as well, give
+it an empty database: `TEST_DATABASE_URL=postgres://... npm test`.

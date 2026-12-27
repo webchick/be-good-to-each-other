@@ -93,13 +93,13 @@ function tabKey() {
 
 function connect(join) {
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
-  socket.onopen = () => send({ t: 'join', key: tabKey(), ...join });
+  socket.onopen = () => send({ t: 'join', key: tabKey(), family: store.get('family'), ...join });
   socket.onmessage = ({ data }) => receive(JSON.parse(data));
   socket.onclose = () => {
     if (leaving) return;
     if (!room) return showError("Can't reach the game server. Check that it's running, then try again.");
     games.clear();
-    for (const id of ['paused', 'decide', 'zoom', 'results', 'helping', 'challenges']) if ($(id).open) $(id).close();
+    for (const id of ['paused', 'decide', 'zoom', 'results', 'helping', 'challenges', 'board']) if ($(id).open) $(id).close();
     if (!$('offline').open) $('offline').showModal();
     const seats = mySeats().length ? mySeats() : join.seats;
     const again = { room: room.code, rejoin: true, solo: room.solo, seats };
@@ -117,6 +117,7 @@ function receive(message) {
     if ($('offline').open) $('offline').close();
   } else if (message.t === 'room') updateRoom(message);
   else if (message.t === 'start') startRound(message.seed);
+  else if (message.t === 'scored') showRank(message);
   else if (message.t === 'board') snapshots.set(message.seat, message.snapshot);
   else if (message.t === 'rain') {
     games.get(message.to)?.rainOn(message.colors);
@@ -137,7 +138,8 @@ function flash(text) {
 }
 
 function startRound(seed) {
-  for (const id of ['results', 'helping', 'challenges']) if ($(id).open) $(id).close();
+  for (const id of ['results', 'helping', 'challenges', 'board']) if ($(id).open) $(id).close();
+  ranks.clear();
   games.clear();
   snapshots.clear();
   showers.clear();
@@ -289,8 +291,8 @@ function updateResults(before) {
     const solo = room.starters === 1;
     const allClear = played.every((s) => s.status === 'cleared');
     if (solo) {
-      return allClear ? showResults('You did it!', words.allClear, [], true)
-        : showResults('So close!', `Just ${played[0].germs} ${played[0].germs === 1 ? words.germ : words.germs} left.`, [], false);
+      return allClear ? showResults('You did it!', `${words.allClear} ${points(played[0].score)}.`, [], true)
+        : showResults('So close!', `Just ${played[0].germs} ${played[0].germs === 1 ? words.germ : words.germs} left. ${points(played[0].score)}.`, [], false);
     }
     const order = played.sort((a, b) => (a.place ?? 9) - (b.place ?? 9) || a.germs - b.germs);
     return showResults(winner ? `${name} won!` : 'Round over', allClear ? `And everyone cleared their ${words.bottle}!` : '', order, Boolean(winner));
@@ -309,20 +311,89 @@ function showResults(title, detail, order, party, button = 'Next round') {
     const row = document.createElement('li');
     const name = document.createElement('b');
     name.textContent = seat.name;
-    row.append(name, resultText(seat));
+    row.append(name, `${resultText(seat)}\n${points(seat.score)}`);
     return row;
   }));
+  el.querySelector('.rank').textContent = rankText();
   el.querySelector('button').textContent = button;
   el.classList.toggle('party', party);
   if (!el.open) el.showModal();
   clearTimeout(resultsTimer);
   resultsTimer = setTimeout(() => el.close(), RESULTS_MS);
 }
+/* ---------- High scores ---------- */
+
+const points = (n) => `${(n ?? 0).toLocaleString()} points`;
+const TOP = 10;
+const ranks = new Map(); // my seat id -> where this round's score landed on the board
+
+function rankText() {
+  return mySeats().filter((s) => ranks.get(s.id) <= TOP).map((s) => {
+    const rank = ranks.get(s.id);
+    const who = mySeats().length > 1 ? `${s.name}: ` : '';
+    return who + (rank === 1 ? 'New family high score!' : `Number ${rank} on the family board!`);
+  }).join('\n');
+}
+function showRank({ seat, rank }) {
+  ranks.set(seat, rank);
+  if ($('results').open) $('results').querySelector('.rank').textContent = rankText();
+  else if (rank <= TOP) flash(rankText());
+}
+
+const familyLink = () => `${location.origin}${location.pathname}#family=${store.get('family')}`;
+/** Resolves to the top scores, or throws. Also hides the board from anyone not in the family. */
+async function loadScores() {
+  const reply = await fetch('/scores', { headers: { 'x-family': store.get('family') } });
+  const refused = reply.status === 403;
+  for (const button of document.querySelectorAll('.scores')) button.hidden = refused;
+  if (refused) store.set('family', null);
+  if (!reply.ok) throw Object.assign(new Error('No scores'), { refused });
+  return (await reply.json()).scores;
+}
+
+async function showBoard() {
+  const note = $('board-note'), table = $('board').querySelector('table');
+  note.textContent = 'Loading…';
+  table.hidden = true;
+  $('board').showModal();
+  try {
+    const list = await loadScores();
+    note.textContent = list.length ? '' : 'No scores yet. Be the first!';
+    table.hidden = !list.length;
+    table.tBodies[0].replaceChildren(...list.map(scoreRow));
+  } catch (error) {
+    note.textContent = error.refused ? 'Your family link has changed. Ask for the new one.' : "Can't load the scores right now. Try again in a minute.";
+  }
+}
+function scoreRow({ name, score, speed, challenges }, i) {
+  const row = document.createElement('tr');
+  const cells = [i + 1, name, score.toLocaleString(), ['Slow', 'Medium', 'Fast'][speed]].map((text) => {
+    const cell = document.createElement('td');
+    cell.textContent = text;
+    return cell;
+  });
+  const twists = document.createElement('td');
+  for (const id of challenges) {
+    if (!CHALLENGES[id]) continue; // since removed from the game
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `#${CHALLENGES[id].icon}`);
+    icon.setAttribute('role', 'img');
+    icon.setAttribute('aria-label', CHALLENGES[id].name);
+    icon.append(use);
+    twists.append(icon);
+  }
+  row.append(...cells, twists);
+  return row;
+}
+for (const button of document.querySelectorAll('.scores')) button.addEventListener('click', showBoard);
+$('share').addEventListener('click', () => copy($('share'), familyLink()));
+
 $('results').querySelector('button').addEventListener('click', () => $('results').close());
 
 // Panels close with their X, their main button, Escape, or a click outside.
-for (const panel of [$('helping'), $('challenges')]) {
-  for (const button of panel.querySelectorAll('button')) button.addEventListener('click', () => panel.close());
+for (const panel of [$('helping'), $('challenges'), $('board')]) {
+  for (const button of panel.querySelectorAll('.x, .primary')) button.addEventListener('click', () => panel.close());
   panel.addEventListener('click', (e) => {
     const box = panel.getBoundingClientRect();
     const inside = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
@@ -482,15 +553,17 @@ function noteFor(seat, now) {
   return '';
 }
 
-$('invite').addEventListener('click', async () => {
+async function copy(button, link) {
+  const label = button.dataset.label ??= button.textContent;
   try {
-    await navigator.clipboard.writeText(location.href);
-    $('invite').textContent = 'Copied!';
-    setTimeout(() => { $('invite').textContent = 'Copy invite link'; }, 1500);
+    await navigator.clipboard.writeText(link);
+    button.textContent = 'Copied!';
+    setTimeout(() => { button.textContent = label; }, 1500);
   } catch {
-    prompt('Copy this link:', location.href); // the clipboard needs https or localhost
+    prompt('Copy this link:', link); // the clipboard needs https or localhost
   }
-});
+}
+$('invite').addEventListener('click', () => copy($('invite'), location.href));
 $('leave').addEventListener('click', () => {
   leaving = true;
   sessionStorage.removeItem('room');
@@ -618,6 +691,13 @@ function draw() {
     if (button.textContent !== label) button.textContent = label;
     const count = el.querySelector('.germs b');
     if (count.textContent !== germs) count.textContent = germs;
+    // Points while playing, wins between rounds.
+    const scoring = room.phase === 'playing' && seat.status !== 'waiting';
+    const score = el.querySelector('.score');
+    const total = scoring ? points(seat.status === 'playing' ? snapshot?.score : seat.score) : '';
+    if (score.textContent !== total) score.textContent = total;
+    score.hidden = !scoring;
+    el.querySelector('.wins').hidden = scoring;
     const note = el.querySelector('.note');
     const text = noteFor(seat, now);
     if (note.textContent !== text) note.textContent = text;
@@ -660,6 +740,16 @@ setInterval(() => { if (document.hidden) advance(); }, 100);
 
 showSound();
 $('name').value = store.get('seats', [])[0]?.name ?? '';
+// The family link leaves its key on this device, then drops it from the address bar so
+// it can't end up in a room invite. The part after # is never sent to the server.
+const familyKey = location.hash.match(/^#family=([\w-]+)$/)?.[1];
+if (familyKey) {
+  store.set('family', familyKey);
+  history.replaceState(null, '', location.pathname);
+}
+if (store.get('family')) {
+  loadScores().catch((error) => { if (familyKey && error.refused) showError("That family link doesn't work. Ask for a new one."); });
+}
 const linked = location.hash.slice(1).toUpperCase();
 if (linked) {
   $('code').value = linked;

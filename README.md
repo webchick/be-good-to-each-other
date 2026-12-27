@@ -20,6 +20,9 @@ player turns that off.
   rain player. Theirs can fall on you.
 - **Umbrella:** no rain in, no rain out. Just you and the germs.
 
+Every germ scores points: more at faster speeds, and double for each extra one in the
+same move. A family can keep its own private high score board.
+
 **Challenge modes** are optional twists, off by default. Each player picks their own:
 
 - **Wind:** after every eighth piece, a gust pushes the loose piece on top of each
@@ -55,6 +58,14 @@ players in order, though they haven't been tried on real hardware yet.
 Create a Web Service from this repo with build command `npm install` and start
 command `npm start`. Keep it to one instance: rooms live in memory, so a restart
 clears rooms and win counts.
+
+For a high score board, add two environment variables:
+
+- `FAMILY_KEY`: a long random password. `openssl rand -hex 16` makes a good one.
+- `DATABASE_URL`: the address of a Postgres database, such as a free one from
+  [Neon](https://neon.com). Render's own free database is deleted after a month or so.
+
+Then open `https://your-site/#family=<the key>` on each family member's device, once.
 
 ## Two editions
 
