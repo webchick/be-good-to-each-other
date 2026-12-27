@@ -322,22 +322,26 @@ class Room {
   }
 }
 
-export async function createGameServer({ edition = 'pills', readyMs = READY_MS, decideMs = DECIDE_MS, minRoundMs = MIN_ROUND_MS, holdMs = HOLD_MS, familyKey, databaseUrl } = {}) {
+export async function createGameServer({ edition = 'pills', readyMs = READY_MS, decideMs = DECIDE_MS, minRoundMs = MIN_ROUND_MS, holdMs = HOLD_MS, familyKey, streamKey, databaseUrl } = {}) {
   const { rules, words, files } = await loadEdition(edition);
   await renderPage({ rules, words }); // fail now, not on the first visit, if a word is missing
   const rooms = new Map();
 
-  // Only people with the family link can see the board or add to it.
-  const scores = familyKey ? openScores(edition, databaseUrl) : null;
+  // Only people with a board's link can see it or add to it. A new stream key starts a
+  // new, empty board; the family's scores stay whatever its key is.
   const digest = (text) => createHash('sha256').update(String(text)).digest();
-  const isFamily = (key) => Boolean(scores) && timingSafeEqual(digest(key), digest(familyKey));
+  const boards = [];
+  if (familyKey) boards.push({ kind: 'family', id: 'family', key: digest(familyKey) });
+  if (streamKey) boards.push({ kind: 'stream', id: `stream-${digest(streamKey).toString('hex').slice(0, 12)}`, key: digest(streamKey) });
+  const scores = boards.length ? openScores(edition, databaseUrl) : null;
+  const boardFor = (key) => boards.find((board) => timingSafeEqual(digest(key), board.key));
 
   async function record(seat, room) {
     const { id, owner, name, score, level, speed, challenges } = seat;
     const popped = rules.germs(level) - seat.germs;
-    if (!owner.family || !score || Date.now() - room.startedAt < minRoundMs || !believable({ score, speed, popped })) return;
+    if (!owner.board || !score || Date.now() - room.startedAt < minRoundMs || !believable({ score, speed, popped })) return;
     try {
-      const rank = await scores.add({ name, score, level, speed, challenges: [...challenges] });
+      const rank = await scores.add(owner.board.id, { name, score, level, speed, challenges: [...challenges] });
       if (owner.readyState === 1) owner.send(JSON.stringify({ t: 'scored', seat: id, rank }));
     } catch (error) {
       console.error('A score was not saved:', error.message);
@@ -346,9 +350,11 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
 
   async function sendScores(req, res) {
     const reply = (status, body) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
-    if (!isFamily(req.headers['x-family'])) return reply(403, {});
+    // Pages opened before there were several boards say family, and forget their key if refused.
+    const board = boardFor(req.headers['x-board'] ?? req.headers['x-family']);
+    if (!board) return reply(403, {});
     try {
-      reply(200, { scores: await scores.top() });
+      reply(200, { board: board.kind, scores: await scores.top(board.id) });
     } catch (error) {
       console.error('The scores could not be read:', error.message);
       reply(503, {});
@@ -386,7 +392,7 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
     const claimed = Array.isArray(message.seats) ? message.seats.slice(0, MAX_SEATS) : [];
     // The key is private to one browser tab, so only its owner can claim these seats and wins.
     if (typeof message.key === 'string' && message.key.length >= 16 && message.key.length <= 64) socket.key = message.key;
-    socket.family = isFamily(message.family);
+    socket.board = boardFor(message.board ?? message.family);
     if (room && socket.key && message.rejoin === true) {
       // kept: this page still has its games. Without them there's nothing to resume.
       if (message.kept === true && room.resume(socket, claimed.map((s) => s?.id))) {
@@ -498,16 +504,17 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   const edition = process.env.EDITION || 'pills';
-  let familyKey = process.env.FAMILY_KEY;
   const databaseUrl = process.env.DATABASE_URL;
-  if (familyKey && familyKey.length < 16) {
-    console.error('FAMILY_KEY is too short to be private, so high scores are off. Use 16 characters or more.');
-    familyKey = undefined;
-  }
-  const { http } = await createGameServer({ edition, familyKey, databaseUrl });
+  const keyFrom = (name) => {
+    const key = process.env[name];
+    if (!key || key.length >= 16) return key;
+    console.error(`${name} is too short to be private, so its high score board is off. Use 16 characters or more.`);
+  };
+  const familyKey = keyFrom('FAMILY_KEY'), streamKey = keyFrom('STREAM_KEY');
+  const { http } = await createGameServer({ edition, familyKey, streamKey, databaseUrl });
   http.listen(port, () => {
     console.log(`Be Good to Each Other (${edition}) is running at http://localhost:${port}`);
-    console.log(!familyKey ? 'High scores are off: FAMILY_KEY is not set.' : databaseUrl ? 'High scores are saved in the database.' : 'High scores only last until the server stops: DATABASE_URL is not set.');
+    console.log(!familyKey && !streamKey ? 'High scores are off: FAMILY_KEY is not set.' : databaseUrl ? 'High scores are saved in the database.' : 'High scores only last until the server stops: DATABASE_URL is not set.');
     for (const nets of Object.values(networkInterfaces())) {
       for (const net of nets) {
         if (net.family === 'IPv4' && !net.internal) console.log(`  on your network: http://${net.address}:${port}`);

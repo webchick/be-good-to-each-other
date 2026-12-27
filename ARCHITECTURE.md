@@ -24,7 +24,7 @@ server to check each game.
 | File | What it does |
 |---|---|
 | `server.js` | Serves the files. Runs rooms: seats, starting, pausing, rain, winners. |
-| `scores.js` | The high score board, in Postgres or in memory. |
+| `scores.js` | The high score boards, in Postgres or in memory. |
 | `public/engine.js` | The game itself. No screen, no network. |
 | `public/client.js` | Connects the engine to the server, keys, touch, sound and page. |
 | `public/challenges.js` | The list of challenge modes. |
@@ -99,16 +99,20 @@ Only germs score. One is worth 100 points on slow, 200 on medium and 300 on fast
 each extra germ in the same move, chain reactions included, doubles the last, up to
 the sixth. `germPoints()` in `engine.js` is the whole rule.
 
-The high score board is for one family. Two environment variables turn it on:
+The high score board is for one family. Environment variables turn it on:
 
 | Variable | Without it |
 |---|---|
 | `FAMILY_KEY`: any private text of 16 characters or more | No board, and no sign of one |
+| `STREAM_KEY`: a second key, optional | No separate board for a stream |
 | `DATABASE_URL`: a Postgres address | Scores last until the server stops |
 
 - **The family link** is the site's address with `#family=<the key>`. The page keeps the
   key on that device and removes it from the address bar, so room invites don't carry
   it. Browsers never send the part after `#`, so it stays out of server logs.
+- **The stream board** works the same way, with `#stream=<the key>`, so the game can be
+  shown in public without the family's names. Each new `STREAM_KEY` starts an empty
+  board. A device plays for one board at a time: the last link it opened.
 - **Who counts:** a player's score is saved if their own device has the key. Others in
   the same room play as usual.
 - **To lock out an old link,** change `FAMILY_KEY` and share the new one. Scores stay.

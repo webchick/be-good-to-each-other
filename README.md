@@ -67,6 +67,9 @@ For a high score board, add two environment variables:
 
 Then open `https://your-site/#family=<the key>` on each family member's device, once.
 
+To show the game in public, add a different key as `STREAM_KEY`. `https://your-site/#stream=<the key>`
+has its own board, and changing the key starts an empty one.
+
 ## Two editions
 
 - **Pill bottle** (`npm start`) is the one described above.

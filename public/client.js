@@ -29,6 +29,13 @@ const store = {
   },
 };
 
+/** The high score board this device plays for. A family key is stored as plain text. */
+const LINK = 'family';
+function boardLink() {
+  const saved = store.get(LINK);
+  return typeof saved === 'string' ? { kind: 'family', key: saved } : saved ?? { kind: 'family', key: undefined };
+}
+
 let socket, me, room, leaving = false;
 let online = false;
 let reclaiming = null; // my seats as they were when the connection dropped
@@ -95,7 +102,7 @@ function tabKey() {
 
 function connect(join) {
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
-  socket.onopen = () => send({ t: 'join', key: tabKey(), family: store.get('family'), ...join });
+  socket.onopen = () => send({ t: 'join', key: tabKey(), board: boardLink().key, ...join });
   socket.onmessage = ({ data }) => receive(JSON.parse(data));
   socket.onclose = () => {
     if (leaving) return;
@@ -356,7 +363,8 @@ function rankText() {
   return mySeats().filter((s) => ranks.get(s.id) <= TOP).map((s) => {
     const rank = ranks.get(s.id);
     const who = mySeats().length > 1 ? `${s.name}: ` : '';
-    return who + (rank === 1 ? 'New family high score!' : `Number ${rank} on the family board!`);
+    const { kind } = boardLink();
+    return who + (rank === 1 ? `New ${kind} high score!` : `Number ${rank} on the ${kind} board!`);
   }).join('\n');
 }
 function showRank({ seat, rank }) {
@@ -365,13 +373,12 @@ function showRank({ seat, rank }) {
   else if (rank <= TOP) flash(rankText());
 }
 
-const familyLink = () => `${location.origin}${location.pathname}#family=${store.get('family')}`;
-/** Resolves to the top scores, or throws. Also hides the board from anyone not in the family. */
+/** Resolves to the top scores, or throws. Also hides the board from anyone without its link. */
 async function loadScores() {
-  const reply = await fetch('/scores', { headers: { 'x-family': store.get('family') } });
+  const reply = await fetch('/scores', { headers: { 'x-board': boardLink().key } });
   const refused = reply.status === 403;
   for (const button of document.querySelectorAll('.scores')) button.hidden = refused;
-  if (refused) store.set('family', null);
+  if (refused) store.set(LINK, null);
   if (!reply.ok) throw Object.assign(new Error('No scores'), { refused });
   return (await reply.json()).scores;
 }
@@ -380,6 +387,9 @@ async function showBoard() {
   const note = $('board-note'), table = $('board').querySelector('table');
   note.textContent = 'Loading…';
   table.hidden = true;
+  const { kind } = boardLink();
+  $('board-kind').textContent = kind;
+  $('share').textContent = `Copy ${kind} link`;
   $('board').showModal();
   try {
     const list = await loadScores();
@@ -387,7 +397,7 @@ async function showBoard() {
     table.hidden = !list.length;
     table.tBodies[0].replaceChildren(...list.map(scoreRow));
   } catch (error) {
-    note.textContent = error.refused ? 'Your family link has changed. Ask for the new one.' : "Can't load the scores right now. Try again in a minute.";
+    note.textContent = error.refused ? `Your ${kind} link has changed. Ask for the new one.` : "Can't load the scores right now. Try again in a minute.";
   }
 }
 function scoreRow({ name, score, speed, challenges }, i) {
@@ -412,7 +422,7 @@ function scoreRow({ name, score, speed, challenges }, i) {
   return row;
 }
 for (const button of document.querySelectorAll('.scores')) button.addEventListener('click', showBoard);
-$('share').addEventListener('click', () => copy($('share'), familyLink()));
+$('share').addEventListener('click', () => copy($('share'), `${location.origin}${location.pathname}#${boardLink().kind}=${boardLink().key}`));
 
 $('results').querySelector('button').addEventListener('click', () => $('results').close());
 
@@ -580,7 +590,8 @@ function noteFor(seat, now) {
 }
 
 async function copy(button, link) {
-  const label = button.dataset.label ??= button.textContent;
+  if (button.textContent === 'Copied!') return;
+  const label = button.textContent;
   try {
     await navigator.clipboard.writeText(link);
     button.textContent = 'Copied!';
@@ -767,15 +778,15 @@ setInterval(() => { if (document.hidden) advance(); }, 100);
 
 showSound();
 $('name').value = store.get('seats', [])[0]?.name ?? '';
-// The family link leaves its key on this device, then drops it from the address bar so
+// A board's link leaves its key on this device, then drops it from the address bar so
 // it can't end up in a room invite. The part after # is never sent to the server.
-const familyKey = location.hash.match(/^#family=([\w-]+)$/)?.[1];
-if (familyKey) {
-  store.set('family', familyKey);
+const [, kind, key] = location.hash.match(/^#(family|stream)=([\w-]+)$/) ?? [];
+if (key) {
+  store.set(LINK, kind === 'family' ? key : { kind, key });
   history.replaceState(null, '', location.pathname);
 }
-if (store.get('family')) {
-  loadScores().catch((error) => { if (familyKey && error.refused) showError("That family link doesn't work. Ask for a new one."); });
+if (boardLink().key) {
+  loadScores().catch((error) => { if (key && error.refused) showError(`That ${kind} link doesn't work. Ask for a new one.`); });
 }
 const linked = location.hash.slice(1).toUpperCase();
 if (linked) {

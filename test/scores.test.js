@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import pg from 'pg';
 import WebSocket from 'ws';
 import { openScores } from '../scores.js';
 import { believable, createGameServer } from '../server.js';
@@ -58,17 +59,19 @@ test('every score a real game can reach is believed', () => {
 
 async function checkBoard(open) {
   const scores = open('pills'), other = open('clouds');
-  assert.deepEqual(await scores.top(), []);
-  assert.equal(await scores.add(entry('Ada', 500)), 1);
-  assert.equal(await scores.add(entry('Cy', 900, { speed: 2, challenges: ['wind'] })), 1);
-  assert.equal(await scores.add(entry('Di', 500)), 3); // ties go to whoever was first
-  assert.equal(await other.add(entry('Bo', 100)), 1); // each edition has its own board
-  const top = await scores.top();
+  assert.deepEqual(await scores.top('family'), []);
+  assert.equal(await scores.add('family', entry('Ada', 500)), 1);
+  assert.equal(await scores.add('family', entry('Cy', 900, { speed: 2, challenges: ['wind'] })), 1);
+  assert.equal(await scores.add('family', entry('Di', 500)), 3); // ties go to whoever was first
+  assert.equal(await other.add('family', entry('Bo', 100)), 1); // each edition has its own board
+  assert.equal(await scores.add('stream-1', entry('Viewer', 700)), 1); // so does each link
+  assert.deepEqual((await scores.top('stream-1')).map((s) => s.name), ['Viewer']);
+  const top = await scores.top('family');
   assert.deepEqual(top.map((s) => s.name), ['Cy', 'Ada', 'Di']);
   assert.deepEqual(top[0], entry('Cy', 900, { speed: 2, challenges: ['wind'] }));
-  for (let i = 0; i < 12; i++) await scores.add(entry("Robert'); --", 1000 + i));
-  assert.equal((await scores.top()).length, 10);
-  assert.equal(await scores.add(entry('Late', 10)), 16);
+  for (let i = 0; i < 12; i++) await scores.add('family', entry("Robert'); --", 1000 + i));
+  assert.equal((await scores.top('family')).length, 10);
+  assert.equal(await scores.add('family', entry('Late', 10)), 16);
   await Promise.all([scores.close(), other.close()]);
 }
 test('the board in memory', () => checkBoard((edition) => openScores(edition)));
@@ -76,13 +79,24 @@ test('the board in memory', () => checkBoard((edition) => openScores(edition)));
 // Needs an empty database: TEST_DATABASE_URL=postgres://... npm test
 const url = process.env.TEST_DATABASE_URL;
 test('the board in Postgres, which outlives the server', { skip: !url }, async () => {
+  // A table from before there were several boards belongs to the family.
+  const old = new pg.Client(url);
+  await old.connect();
+  await old.query(`CREATE TABLE scores (id uuid PRIMARY KEY, edition text NOT NULL, name text NOT NULL, score integer NOT NULL,
+    level integer NOT NULL, speed integer NOT NULL, challenges text[] NOT NULL, at timestamptz NOT NULL DEFAULT now())`);
+  await old.query("INSERT INTO scores VALUES (gen_random_uuid(), 'pills', 'Before', 50, 1, 1, '{}')");
+  const upgraded = openScores('pills', url);
+  assert.deepEqual((await upgraded.top('family')).map((s) => s.name), ['Before']);
+  await upgraded.close();
+  await old.query('DROP TABLE scores');
+  await old.end();
   // Several servers may meet the empty database at the same moment.
   const first = Array.from({ length: 6 }, () => openScores('pills', url));
-  await Promise.all(first.map((s) => s.top()));
+  await Promise.all(first.map((s) => s.top('family')));
   await Promise.all(first.map((s) => s.close()));
   await checkBoard((edition) => openScores(edition, url));
   const again = openScores('clouds', url);
-  assert.deepEqual((await again.top()).map((s) => s.name), ['Bo']);
+  assert.deepEqual((await again.top('family')).map((s) => s.name), ['Bo']);
   await again.close();
 });
 
@@ -92,16 +106,17 @@ async function serve(options) {
   await once(app.http, 'listening');
   const { port } = app.http.address();
   return {
-    read: (key) => fetch(`http://localhost:${port}/scores`, { headers: key ? { 'x-family': key } : {} }),
+    url: `http://localhost:${port}/scores`,
+    read: (key) => fetch(`http://localhost:${port}/scores`, { headers: key ? { 'x-board': key } : {} }),
     /** Play one solo round that pops a germ, and resolve to every message received. */
-    async play(family, cheat = {}) {
+    async play(link, cheat = {}, extra = {}) {
       const socket = new WebSocket(`ws://localhost:${port}`);
       const got = [];
       const say = (m) => socket.send(JSON.stringify(m));
       const until = async (type) => { while (!got.some((m) => m.t === type)) await once(socket, 'message'); };
       socket.on('message', (data) => got.push(JSON.parse(data)));
       await once(socket, 'open');
-      say({ t: 'join', solo: true, family, seats: [{ name: 'Ada', level: 0, speed: 0 }] });
+      say({ t: 'join', solo: true, board: link, ...extra, seats: [{ name: 'Ada', level: 0, speed: 0 }] });
       say({ t: 'set', seat: 1, prefs: { ready: true } });
       await until('start');
       say({ t: 'board', seat: 1, snapshot: { ...new Bottle({ seed: 1, level: 0 }).snapshot(), germs: 3, score: 100, ...cheat } });
@@ -129,6 +144,24 @@ test('only the family can see the board or add to it', async () => {
 test('a round shorter than the countdown does not count', async () => {
   const site = await serve({ familyKey: KEY, minRoundMs: 3000 });
   assert.ok(!(await site.play(KEY)).some((m) => m.t === 'scored'));
+  site.close();
+});
+
+test('a stream has its own board, and a new key starts a new one', async () => {
+  const site = await serve({ familyKey: KEY, streamKey: 'a-stream-key-for-tests' });
+  await site.play(KEY);
+  assert.equal((await site.play('a-stream-key-for-tests', { score: 300, germs: 2 })).find((m) => m.t === 'scored').rank, 1);
+  const read = async (key) => { const { board, scores } = await (await site.read(key)).json(); return [board, scores.map((s) => s.score)]; };
+  assert.deepEqual(await read(KEY), ['family', [100]]);
+  assert.deepEqual(await read('a-stream-key-for-tests'), ['stream', [300]]);
+  site.close();
+});
+
+test('a page from before there were several boards still counts', async () => {
+  const site = await serve({ familyKey: KEY });
+  const { status } = await fetch(site.url, { headers: { 'x-family': KEY } });
+  assert.equal(status, 200);
+  assert.equal((await site.play(undefined, {}, { family: KEY })).find((m) => m.t === 'scored').rank, 1);
   site.close();
 });
 
