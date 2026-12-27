@@ -56,3 +56,17 @@ clears rooms and win counts.
 
 They share everything else. See [ARCHITECTURE.md](ARCHITECTURE.md) for how it all
 fits together, and `npm test` to check it.
+
+## License
+
+Copyright (C) 2026 Angie Byron and contributors.
+
+This is free software under the [GNU Affero General Public License](LICENSE),
+version 3 or later. You can use, change, share and sell it. If you share a changed
+version, or let people play one online, you must offer them its source code under
+the same license.
+
+The license covers the code and art, not the name. If you publish your own version,
+please call it something else.
+
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).

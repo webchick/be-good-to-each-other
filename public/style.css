@@ -35,7 +35,7 @@ input::placeholder { color: #5f7286; }
 
 /* Home */
 #home {
-  max-width: 1080px; min-height: 100dvh; margin: auto; padding: 2rem 1.25rem;
+  max-width: 1080px; min-height: 100dvh; margin: auto; padding: 1.2rem 1.25rem;
   display: grid; grid-template-columns: 1fr auto; gap: 3rem 4rem; align-items: center;
 }
 h1 { font-size: clamp(2.6rem, 5.5vw, 4.2rem); line-height: .98; font-weight: 800; letter-spacing: -.02em; text-wrap: balance; }
@@ -54,6 +54,8 @@ kbd { display: inline-block; min-width: 1.8em; padding: 0 .4em; border-radius: 6
 .weather-help { display: grid; grid-template-columns: auto 1fr; gap: .7rem 1.1rem; max-width: 40rem; align-items: center; }
 .weather-help dt { display: flex; align-items: center; gap: .5rem; font-weight: 800; }
 .weather-help svg { width: 42px; height: 35px; }
+.source { margin-top: 1rem; font-size: .9rem; }
+.source a { color: inherit; }
 .demo { width: calc(min(600px, 76vh) * var(--ratio)); }
 
 /* Bottles */
