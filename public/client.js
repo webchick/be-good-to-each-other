@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 const STEP = 1000 / TICKS_PER_SECOND;
 const SHOWER_MS = 900;
 const RESULTS_MS = 7000;
+const FLASH_MS = 3000;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // One set of keys per player sharing this device, in seat order.
@@ -104,8 +105,18 @@ function receive(message) {
     games.get(message.to)?.rainOn(message.colors);
     showers.set(message.to, performance.now());
     const name = (id) => room.seats.find((s) => s.id === id)?.name ?? 'Someone';
-    $('feed').textContent = `${name(message.from)} rained on ${name(message.to)}`;
+    flash(`${name(message.from)} rained on ${name(message.to)}`);
   }
+}
+
+/** A passing message. Anything newer in its place is left alone. */
+let flashTimer;
+function flash(text) {
+  $('feed').textContent = text;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => {
+    if ($('feed').textContent === text) $('feed').textContent = '';
+  }, FLASH_MS);
 }
 
 function startRound(seed) {
@@ -123,7 +134,7 @@ function startRound(seed) {
       seed, level: seat.level, speed: seat.speed, faster: seat.faster,
       emit(event, detail) {
         sounds[event]?.(detail);
-        if (event === 'faster') $('feed').textContent = games.size > 1 ? `${seat.name} speeds up!` : 'Speeding up!';
+        if (event === 'faster') flash(games.size > 1 ? `${seat.name} speeds up!` : 'Speeding up!');
         if (event === 'combo') send({ t: 'combo', seat: seat.id, colors: detail });
         if (event === 'cleared' || event === 'out') {
           share(seat.id, bottle, true);
