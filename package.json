@@ -1,0 +1,18 @@
+{
+  "name": "be-good-to-each-other",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A 2-4 player falling-capsule puzzle game where getting rained on is optional.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

@@ -1,0 +1,443 @@
+import { Bottle, TICKS_PER_SECOND, germCount } from './engine.js';
+import { drawBottle, drawNext } from './render.js';
+
+const $ = (id) => document.getElementById(id);
+const STEP = 1000 / TICKS_PER_SECOND;
+const SHOWER_MS = 900;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+// One set of keys per player sharing this device, in seat order.
+const KEYS = [
+  { label: '← ↓ → move, ↑ or / turn', map: { ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'down', ArrowUp: 'cw', Slash: 'ccw' } },
+  { label: 'A S D move, W or Q turn', map: { KeyA: 'left', KeyD: 'right', KeyS: 'down', KeyW: 'cw', KeyQ: 'ccw' } },
+  { label: 'J K L move, I or U turn', map: { KeyJ: 'left', KeyL: 'right', KeyK: 'down', KeyI: 'cw', KeyU: 'ccw' } },
+  { label: 'Numpad 4 5 6 move, 8 or 7 turn', map: { Numpad4: 'left', Numpad6: 'right', Numpad5: 'down', Numpad8: 'cw', Numpad7: 'ccw' } },
+];
+
+const store = {
+  get(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private window */ }
+  },
+};
+
+let socket, me, room, leaving = false;
+let startAt = 0;
+const games = new Map();     // seat id -> Bottle played on this device
+const snapshots = new Map(); // seat id -> latest snapshot from elsewhere
+const showers = new Map();   // seat id -> when rain last hit
+const lastSent = new Map();  // seat id -> { text, at }
+const cards = new Map();     // seat id -> DOM
+
+const mySeats = () => (room?.seats ?? []).filter((s) => s.owner === me);
+const send = (message) => socket?.readyState === 1 && socket.send(JSON.stringify(message));
+
+/* ---------- Sound ---------- */
+
+let audio, soundOn = store.get('sound', true);
+function tone(from, to, length, type = 'triangle', delay = 0) {
+  if (!soundOn) return;
+  audio ??= new AudioContext();
+  audio.resume();
+  const at = audio.currentTime + delay;
+  const osc = audio.createOscillator(), gain = audio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, at);
+  osc.frequency.exponentialRampToValueAtTime(to, at + length);
+  gain.gain.setValueAtTime(0.12, at);
+  gain.gain.exponentialRampToValueAtTime(0.001, at + length);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(at);
+  osc.stop(at + length);
+}
+const sounds = {
+  lock: () => tone(170, 110, 0.07),
+  burst: (chain) => tone(420 + chain * 90, 700 + chain * 120, 0.16),
+  rain: () => [0, 0.06, 0.13, 0.19].forEach((d, i) => tone(1100 - i * 130, 600 - i * 60, 0.09, 'sine', d)),
+  cleared: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.22, 'triangle', i * 0.11)),
+  out: () => tone(300, 90, 0.5),
+};
+
+/* ---------- Connection ---------- */
+
+function connect(join) {
+  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+  socket.onopen = () => send({ t: 'join', ...join });
+  socket.onmessage = ({ data }) => receive(JSON.parse(data));
+  socket.onclose = () => {
+    if (leaving) return;
+    if (!room) return showError("Can't reach the game server. Check that it's running, then try again.");
+    games.clear();
+    if ($('paused').open) $('paused').close();
+    if (!$('offline').open) $('offline').showModal();
+    const seats = mySeats().length ? mySeats() : join.seats;
+    const again = { room: room.code, rejoin: true, seats };
+    setTimeout(() => connect(again), 1500);
+  };
+}
+
+function receive(message) {
+  if (message.t === 'error') {
+    socket.onclose = null;
+    socket.close();
+    goHome(message.message);
+  } else if (message.t === 'welcome') {
+    me = message.you;
+    if ($('offline').open) $('offline').close();
+  } else if (message.t === 'room') updateRoom(message);
+  else if (message.t === 'start') startRound(message.seed);
+  else if (message.t === 'board') snapshots.set(message.seat, message.snapshot);
+  else if (message.t === 'rain') {
+    games.get(message.to)?.rainOn(message.colors);
+    showers.set(message.to, performance.now());
+    const name = (id) => room.seats.find((s) => s.id === id)?.name ?? 'Someone';
+    $('feed').textContent = `${name(message.from)} rained on ${name(message.to)}`;
+  }
+}
+
+function startRound(seed) {
+  games.clear();
+  snapshots.clear();
+  showers.clear();
+  lastSent.clear();
+  held.clear();
+  document.activeElement?.blur();
+  startAt = performance.now() + 3000;
+  $('feed').textContent = '';
+  for (const seat of mySeats()) {
+    const bottle = new Bottle({
+      seed, level: seat.level, speed: seat.speed,
+      emit(event, detail) {
+        sounds[event]?.(detail);
+        if (event === 'combo') send({ t: 'combo', seat: seat.id, colors: detail });
+        if (event === 'cleared' || event === 'out') {
+          share(seat.id, bottle, true);
+          send({ t: 'end', seat: seat.id, how: event });
+        }
+      },
+    });
+    games.set(seat.id, bottle);
+  }
+}
+
+function share(id, bottle, now = false) {
+  const last = lastSent.get(id);
+  const at = performance.now();
+  if (!now && last && at - last.at < 50) return;
+  const snapshot = bottle.snapshot();
+  const text = JSON.stringify(snapshot);
+  if (text === last?.text) return;
+  lastSent.set(id, { text, at });
+  send({ t: 'board', seat: id, snapshot });
+}
+
+/* ---------- Home ---------- */
+
+const showError = (text) => { $('error').textContent = text; };
+
+function goHome(error = '') {
+  room = null;
+  games.clear();
+  sessionStorage.removeItem('room');
+  if ($('offline').open) $('offline').close();
+  $('room').hidden = true;
+  $('home').hidden = false;
+  showError(error);
+}
+
+function enter(code) {
+  const saved = store.get('seats', []);
+  const seat = { ...saved[0], name: $('name').value };
+  store.set('seats', [seat, ...saved.slice(1)]);
+  showError('');
+  connect({ room: code, seats: [seat] });
+}
+
+$('join').addEventListener('submit', (e) => {
+  e.preventDefault();
+  // Enter should do the obvious thing: join if a code is typed, otherwise start.
+  if (e.submitter === $('create') && document.activeElement !== $('code')) enter();
+  else joinTyped();
+});
+$('enter').addEventListener('click', joinTyped);
+function joinTyped() {
+  const code = $('code').value.trim().toUpperCase();
+  if (code.length === 4) enter(code);
+  else showError('Room codes are four letters.');
+}
+
+/* ---------- Room ---------- */
+
+function updateRoom(next) {
+  const wasPaused = room?.paused;
+  const wasPlaying = room?.phase === 'playing';
+  room = next;
+  if (sessionStorage.getItem('room') !== room.code) sessionStorage.setItem('room', room.code);
+  if (location.hash.slice(1) !== room.code) history.replaceState(null, '', `#${room.code}`);
+  $('home').hidden = true;
+  $('room').hidden = false;
+  $('room-code').textContent = room.code;
+
+  const playing = room.phase === 'playing';
+  document.body.classList.toggle('playing', playing);
+  const mineActive = mySeats().some((s) => s.status === 'playing');
+  $('pause').hidden = !mineActive;
+  if (playing && wasPaused && !room.paused) startAt = performance.now() + 2000;
+  if (playing && room.paused && mineActive) { if (!$('paused').open) $('paused').showModal(); }
+  else if ($('paused').open) $('paused').close();
+  if (wasPlaying && !playing) $('feed').textContent = roundSummary();
+  if (!playing && !wasPlaying) {
+    $('feed').textContent = room.seats.length < 2 ? 'You need at least two players.'
+      : room.seats.every((s) => s.status === 'waiting') ? 'The round starts when everyone is ready.' : $('feed').textContent;
+  }
+  renderSeats();
+  const mine = mySeats();
+  if (mine.length) {
+    const saved = store.get('seats', []);
+    mine.forEach(({ name, level, speed, rain }, i) => { saved[i] = { name, level, speed, rain }; });
+    store.set('seats', saved);
+  }
+}
+
+function roundSummary() {
+  const winner = room.seats.find((s) => s.place === 1);
+  if (room.seats.length > 1 && room.seats.every((s) => s.status === 'cleared')) return `Everyone cleared their bottle! ${winner?.name ?? ''} was first.`;
+  return winner ? `${winner.name} wins the round.` : 'Nobody cleared it this time.';
+}
+
+function resultText(seat) {
+  if (seat.status === 'cleared') return ['', 'Cleared first!', 'Cleared second', 'Cleared third', 'Cleared fourth'][seat.place];
+  if (seat.status === 'out') return `Out with ${seat.germs} left`;
+  return '';
+}
+
+function makeCard(seat) {
+  const el = $('seat').content.firstElementChild.cloneNode(true);
+  const form = el.querySelector('form');
+  const set = (prefs) => send({ t: 'set', seat: seat.id, prefs });
+  form.elements.name.addEventListener('change', (e) => set({ name: e.target.value }));
+  form.elements.level.addEventListener('input', (e) => set({ level: Number(e.target.value) }));
+  form.elements.speed.addEventListener('change', (e) => set({ speed: Number(e.target.value) }));
+  for (const radio of form.elements.rain) radio.addEventListener('change', () => set({ rain: radio.value === 'yes' }));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const current = room.seats.find((s) => s.id === seat.id);
+    set({ name: form.elements.name.value, ready: !current.ready });
+  });
+  form.querySelector('.remove').addEventListener('click', () => send({ t: 'remove', seat: seat.id }));
+  return el;
+}
+
+function renderSeats() {
+  const list = $('seats');
+  for (const [id, el] of cards) {
+    if (room.seats.some((s) => s.id === id)) continue;
+    el.remove();
+    cards.delete(id);
+    games.delete(id);
+  }
+  const mine = mySeats();
+  for (const seat of room.seats) {
+    if (!cards.has(seat.id)) {
+      cards.set(seat.id, makeCard(seat));
+      list.append(cards.get(seat.id));
+    }
+    const el = cards.get(seat.id);
+    const q = (selector) => el.querySelector(selector);
+    const isMine = seat.owner === me;
+    const setup = seat.status === 'waiting' || room.phase === 'lobby';
+    el.classList.toggle('mine', isMine);
+    el.classList.toggle('done', seat.status !== 'playing');
+    q('.name').textContent = seat.name;
+    q('.wins').textContent = seat.wins ? `${seat.wins} ${seat.wins === 1 ? 'win' : 'wins'}` : '';
+    q('.weather use').setAttribute('href', seat.rain ? '#cloud' : '#umbrella');
+    q('.weather .sr').textContent = seat.rain ? 'Rain' : 'Umbrella: no rain';
+    q('.keys').textContent = isMine ? KEYS[mine.indexOf(seat)].label : '';
+
+    const form = q('form');
+    form.hidden = !(isMine && setup);
+    q('.setup .result').textContent = resultText(seat);
+    const fields = form.elements;
+    if (document.activeElement !== fields.name) fields.name.value = seat.name;
+    if (document.activeElement !== fields.level) fields.level.value = seat.level;
+    fields.speed.value = seat.speed;
+    fields.rain.value = seat.rain ? 'yes' : 'no';
+    q('output').textContent = germCount(seat.level);
+    q('.ready').textContent = seat.ready ? 'Ready! (tap to undo)' : "I'm ready";
+    q('.remove').hidden = mine.length < 2;
+  }
+  renderEmpty(list);
+}
+
+function renderEmpty(list) {
+  list.querySelector('.empty')?.remove();
+  list.querySelector('.break')?.remove();
+  if (room.phase === 'playing') {
+    const line = document.createElement('div');
+    line.className = 'break';
+    list.append(line);
+    return;
+  }
+  if (room.seats.length >= 4) return;
+  const box = document.createElement('div');
+  box.className = 'empty';
+  const text = document.createElement('p');
+  text.textContent = 'Send a friend the invite link, or share this keyboard.';
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.textContent = 'Add a player here';
+  add.addEventListener('click', () => send({ t: 'add', prefs: { ...store.get('seats', [])[mySeats().length], ready: false } }));
+  box.append(text, add);
+  list.append(box);
+}
+
+function noteFor(seat, now) {
+  if (seat.owner === me && !cards.get(seat.id).querySelector('form').hidden) return '';
+  if (seat.status === 'waiting' || room.phase === 'lobby') {
+    const speed = ['Slow', 'Medium', 'Fast'][seat.speed];
+    const state = room.phase === 'playing' ? 'Joins next round' : seat.ready ? 'Ready!' : 'Getting ready…';
+    return [resultText(seat), `${germCount(seat.level)} germs, ${speed.toLowerCase()}`, state].filter(Boolean).join('\n\n');
+  }
+  if (seat.status !== 'playing') return resultText(seat);
+  if (room.paused) return 'Paused';
+  if (now < startAt) return String(Math.ceil((startAt - now) / 1000));
+  return '';
+}
+
+$('invite').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    $('invite').textContent = 'Copied!';
+    setTimeout(() => { $('invite').textContent = 'Copy invite link'; }, 1500);
+  } catch {
+    prompt('Copy this link:', location.href); // the clipboard needs https or localhost
+  }
+});
+$('leave').addEventListener('click', () => {
+  leaving = true;
+  sessionStorage.removeItem('room');
+  location.href = location.pathname;
+});
+$('sound').addEventListener('click', () => { soundOn = !soundOn; store.set('sound', soundOn); showSound(); });
+function showSound() {
+  $('sound').textContent = soundOn ? 'Sound on' : 'Sound off';
+  $('sound').setAttribute('aria-pressed', soundOn);
+}
+const pause = (on) => send({ t: 'pause', on });
+$('pause').addEventListener('click', () => pause(true));
+$('resume').addEventListener('click', () => pause(false));
+$('paused').addEventListener('cancel', (e) => { e.preventDefault(); pause(false); });
+$('offline').addEventListener('cancel', (e) => e.preventDefault());
+$('stop').addEventListener('click', () => {
+  for (const seat of mySeats()) if (seat.status === 'playing') send({ t: 'end', seat: seat.id, how: 'out' });
+  for (const [id, bottle] of games) snapshots.set(id, bottle.snapshot());
+  games.clear();
+  pause(false);
+});
+
+/* ---------- Controls ---------- */
+
+const held = new Map(); // gamepad index -> actions held
+const running = (now = performance.now()) => room?.phase === 'playing' && !room.paused && now >= startAt;
+function control(player, action, down) {
+  const bottle = games.get(mySeats()[player]?.id);
+  if (!bottle) return;
+  if (!down) bottle.release(action);
+  else if (running()) bottle.press(action);
+}
+
+function onKey(e) {
+  if (!room || e.target.matches?.('input, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+  const down = e.type === 'keydown';
+  if (e.code === 'Escape' && down && !e.repeat && !$('pause').hidden && !room.paused) {
+    e.preventDefault();
+    return pause(true);
+  }
+  const player = KEYS.findIndex((k) => e.code in k.map);
+  if (player < 0 || !games.has(mySeats()[player]?.id)) return;
+  if (room.phase === 'playing') e.preventDefault();
+  if (!e.repeat) control(player, KEYS[player].map[e.code], down);
+}
+addEventListener('keydown', onKey);
+addEventListener('keyup', onKey);
+addEventListener('blur', () => {
+  for (const bottle of games.values()) for (const action of ['left', 'right', 'down']) bottle.release(action);
+});
+
+for (const button of $('touch').children) {
+  const { action } = button.dataset;
+  button.addEventListener('pointerdown', (e) => { e.preventDefault(); control(0, action, true); });
+  for (const up of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(up, () => control(0, action, false));
+  button.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+// Controller 1 plays the first seat on this device, controller 2 the second, and so on.
+function pollGamepads() {
+  const pads = [...(navigator.getGamepads?.() ?? [])].filter(Boolean);
+  pads.forEach((pad, player) => {
+    const on = (i) => pad.buttons[i]?.pressed;
+    const [x = 0, y = 0] = pad.axes;
+    const now = { left: on(14) || x < -0.5, right: on(15) || x > 0.5, down: on(13) || y > 0.6, cw: on(0), ccw: on(1) };
+    const before = held.get(player) ?? {};
+    for (const action in now) if (Boolean(now[action]) !== Boolean(before[action])) control(player, action, Boolean(now[action]));
+    held.set(player, now);
+  });
+}
+
+/* ---------- Loop ---------- */
+
+let last = performance.now(), owed = 0;
+function advance() {
+  const now = performance.now();
+  // Hidden tabs only tick about once a second; catch up rather than pause.
+  owed += Math.min(now - last, 2000);
+  last = now;
+  if (!running(now)) { owed = 0; pollGamepads(); }
+  else {
+    pollGamepads();
+    for (; owed >= STEP; owed -= STEP) for (const bottle of games.values()) bottle.step();
+  }
+  for (const [id, bottle] of games) if (!bottle.over) share(id, bottle);
+}
+
+const demo = new Bottle({ seed: 7, level: 9 }).snapshot();
+function draw() {
+  const now = performance.now();
+  const time = calm.matches ? 0 : now;
+  if (!room) drawBottle($('demo'), demo, { time });
+  else for (const seat of room.seats) {
+    const el = cards.get(seat.id);
+    const snapshot = games.get(seat.id)?.snapshot() ?? snapshots.get(seat.id);
+    const wet = (now - (showers.get(seat.id) ?? -Infinity)) / SHOWER_MS;
+    drawBottle(el.querySelector('.board'), snapshot, { time, rain: wet < 1 && !calm.matches ? wet : null });
+    drawNext(el.querySelector('.next'), seat.status === 'playing' ? snapshot?.next : null);
+    const germs = String(seat.status === 'playing' ? snapshot?.germs ?? seat.germs : seat.germs ?? germCount(seat.level));
+    const count = el.querySelector('.germs b');
+    if (count.textContent !== germs) count.textContent = germs;
+    const note = el.querySelector('.note');
+    const text = noteFor(seat, now);
+    if (note.textContent !== text) note.textContent = text;
+    note.hidden = !text;
+    note.classList.toggle('count', /^\d$/.test(text));
+  }
+}
+function frame() {
+  advance();
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+setInterval(() => { if (document.hidden) advance(); }, 100);
+
+/* ---------- Start ---------- */
+
+showSound();
+$('name').value = store.get('seats', [])[0]?.name ?? '';
+const linked = location.hash.slice(1).toUpperCase();
+if (linked) {
+  $('code').value = linked;
+  if (sessionStorage.getItem('room') === linked) enter(linked); // a refresh, not a new visit
+}
+addEventListener('hashchange', () => location.reload());

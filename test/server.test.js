@@ -1,0 +1,144 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import WebSocket from 'ws';
+import { createGameServer } from '../server.js';
+import { Bottle } from '../public/engine.js';
+
+let app, port;
+before(async () => {
+  app = createGameServer();
+  app.http.listen(0);
+  await once(app.http, 'listening');
+  port = app.http.address().port;
+});
+after(() => {
+  for (const s of app.sockets.clients) s.terminate();
+  app.http.close();
+});
+
+async function connect(join) {
+  const socket = new WebSocket(`ws://localhost:${port}`);
+  const inbox = [];
+  const waiting = [];
+  socket.on('message', (data) => {
+    inbox.push(JSON.parse(data));
+    for (const check of [...waiting]) check();
+  });
+  await once(socket, 'open');
+  const client = {
+    socket, inbox,
+    send: (m) => socket.send(JSON.stringify(m)),
+    until: (match) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`timed out; got ${JSON.stringify(inbox.slice(-3))}`)), 2000);
+      const check = () => {
+        const i = inbox.findIndex(match);
+        if (i < 0) return;
+        clearTimeout(timer);
+        waiting.splice(waiting.indexOf(check), 1);
+        resolve(inbox.splice(0, i + 1).at(-1));
+      };
+      waiting.push(check);
+      check();
+    }),
+  };
+  client.send({ t: 'join', ...join });
+  return client;
+}
+const room = (check = () => true) => (m) => m.t === 'room' && check(m);
+
+/** One connection per entry in `rain`, all started. */
+async function game(rain) {
+  const clients = [];
+  let code;
+  for (const r of rain) {
+    const c = await connect({ room: code, seats: [{ rain: r }] });
+    code = (await c.until(room())).code;
+    clients.push(c);
+  }
+  clients.forEach((c, i) => c.send({ t: 'set', seat: i + 1, prefs: { ready: true } }));
+  await Promise.all(clients.map((c) => c.until((m) => m.t === 'start')));
+  return clients;
+}
+
+test('serves the page but nothing outside it', async () => {
+  assert.equal((await fetch(`http://localhost:${port}/`)).status, 200);
+  assert.equal((await fetch(`http://localhost:${port}/server.js`)).status, 404);
+});
+
+test('an unknown code is refused; a fifth player is refused', async () => {
+  const lost = await connect({ room: 'ZZZZ' });
+  assert.match((await lost.until((m) => m.t === 'error')).message, /no room/);
+  const host = await connect({ seats: [{}, {}, {}, {}] });
+  const { code, seats } = await host.until(room());
+  assert.equal(seats.length, 4);
+  const fifth = await connect({ room: code });
+  assert.match((await fifth.until((m) => m.t === 'error')).message, /four players/);
+});
+
+test('one player cannot start alone; two ready players share a seed', async () => {
+  const a = await connect({});
+  const { code } = await a.until(room());
+  a.send({ t: 'set', seat: 1, prefs: { ready: true } });
+  await a.until(room((m) => m.seats[0].ready && m.phase === 'lobby'));
+  const b = await connect({ room: code });
+  await b.until(room());
+  b.send({ t: 'set', seat: 2, prefs: { ready: true } });
+  const [x, y] = await Promise.all([a, b].map((c) => c.until((m) => m.t === 'start')));
+  assert.equal(x.seed, y.seed);
+});
+
+test('rain takes turns and skips anyone with an umbrella', async () => {
+  const [a, , c] = await game([true, false, true, true]);
+  for (let i = 0; i < 4; i++) a.send({ t: 'combo', seat: 1, colors: [0, 1] });
+  const hit = [];
+  for (let i = 0; i < 4; i++) hit.push((await c.until((m) => m.t === 'rain')).to);
+  assert.deepEqual(hit, [3, 4, 3, 4]);
+});
+
+test('an umbrella player sends no rain either', async () => {
+  const [a, b] = await game([false, true]);
+  a.send({ t: 'combo', seat: 1, colors: [0, 1] });
+  a.send({ t: 'end', seat: 1, how: 'cleared' });
+  await b.until(room((m) => m.seats[0].status === 'cleared'));
+  assert.ok(!a.inbox.some((m) => m.t === 'rain') && !b.inbox.some((m) => m.t === 'rain'));
+});
+
+test('the round runs until everyone is done, and first to clear wins', async () => {
+  const [a, b, c] = await game([true, true, true]);
+  b.send({ t: 'end', seat: 2, how: 'cleared' });
+  assert.equal((await a.until(room((m) => m.seats[1].status === 'cleared'))).phase, 'playing');
+  a.send({ t: 'end', seat: 1, how: 'cleared' });
+  await a.until(room((m) => m.seats[0].status === 'cleared'));
+  c.send({ t: 'end', seat: 3, how: 'out' });
+  const done = await a.until(room((m) => m.phase === 'lobby'));
+  assert.deepEqual(done.seats.map((s) => [s.place, s.wins]), [[2, 0], [1, 1], [null, 0]]);
+});
+
+test('leaving mid-round does not strand the others', async () => {
+  const [a, b] = await game([true, true]);
+  a.send({ t: 'pause', on: true });
+  await b.until(room((m) => m.paused));
+  a.socket.close();
+  assert.equal((await b.until(room((m) => m.seats.length === 1))).paused, false);
+  b.send({ t: 'end', seat: 2, how: 'cleared' });
+  await b.until(room((m) => m.phase === 'lobby'));
+});
+
+test('boards relay when valid; nobody can act for another seat', async () => {
+  const [a, b] = await game([true, true]);
+  const snapshot = new Bottle({ seed: 3, level: 20 }).snapshot();
+  a.send({ t: 'board', seat: 2, snapshot });
+  a.send({ t: 'board', seat: 1, snapshot: { ...snapshot, board: 'nope' } });
+  a.send({ t: 'end', seat: 2, how: 'out' });
+  a.send({ t: 'board', seat: 1, snapshot });
+  const got = await b.until((m) => m.t === 'board');
+  assert.deepEqual(got, { t: 'board', seat: 1, snapshot });
+});
+
+test('garbage input does not take the server down', async () => {
+  const a = await connect({});
+  await a.until(room());
+  for (const junk of ['{', 'null', '[]', '{"t":"set"}', '{"t":"add","prefs":null}', '{"t":"join","seats":[null]}']) a.socket.send(junk);
+  await a.until(room((m) => m.seats.length === 2));
+});

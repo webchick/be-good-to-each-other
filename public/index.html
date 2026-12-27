@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#c3d5e1">
+  <title>Be Good to Each Other</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/client.js"></script>
+</head>
+<body>
+  <svg hidden>
+    <symbol id="cloud" viewBox="0 0 48 40">
+      <path fill="#fff" d="M13 26a9 9 0 0 1-1-18 12 12 0 0 1 22-1 9.6 9.6 0 0 1 1 19z"/>
+      <path stroke="#1769ab" stroke-width="3" stroke-linecap="round" d="m15 31-2 5m12-5-2 5m12-5-2 5"/>
+    </symbol>
+    <symbol id="umbrella" viewBox="0 0 48 40">
+      <path fill="none" stroke="#14243a" stroke-width="3" stroke-linecap="round" d="M24 3v29a4 4 0 0 1-8 0"/>
+      <path fill="#ffcb3d" stroke="#14243a" stroke-width="2.5" stroke-linejoin="round" d="M4 22a20 17 0 0 1 40 0q-5-4-10 0-5-4-10 0-5-4-10 0-5-4-10 0z"/>
+    </symbol>
+  </svg>
+
+  <main id="home">
+    <section class="intro">
+      <h1>Be Good to Each Other</h1>
+      <p class="lede">Two to four players, one bottle of germs each. Line up four of a color to clear them. First to zero wins.</p>
+      <form id="join">
+        <label class="field">Your name
+          <input id="name" maxlength="14" autocomplete="nickname" placeholder="Player">
+        </label>
+        <div class="ways">
+          <button type="submit" id="create" class="primary">Start a room</button>
+          <span>or</span>
+          <label class="sr" for="code">Room code</label>
+          <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE">
+          <button type="button" id="enter">Join</button>
+        </div>
+        <p id="error" role="alert"></p>
+      </form>
+      <dl class="weather-help">
+        <dt><svg><use href="#cloud"/></svg>Rain</dt>
+        <dd>Clear two or more lines in one go and loose halves fall on another player. Theirs can fall on you.</dd>
+        <dt><svg><use href="#umbrella"/></svg>Umbrella</dt>
+        <dd>No rain in, no rain out. Just you and the germs. Everyone picks for themselves.</dd>
+      </dl>
+    </section>
+    <div class="glass demo" aria-hidden="true"><canvas id="demo"></canvas></div>
+  </main>
+
+  <main id="room" hidden>
+    <header class="bar">
+      <p class="code">Room <strong id="room-code"></strong></p>
+      <button type="button" id="invite">Copy invite link</button>
+      <p id="feed" role="status"></p>
+      <button type="button" id="pause">Pause</button>
+      <button type="button" id="sound" aria-pressed="true">Sound on</button>
+      <button type="button" id="leave">Leave</button>
+    </header>
+    <div id="seats"></div>
+    <div id="touch" aria-label="Touch controls">
+      <button type="button" data-action="left" aria-label="Left">◀</button>
+      <button type="button" data-action="down" aria-label="Down">▼</button>
+      <button type="button" data-action="right" aria-label="Right">▶</button>
+      <button type="button" data-action="ccw" aria-label="Rotate left">↺</button>
+      <button type="button" data-action="cw" aria-label="Rotate right">↻</button>
+    </div>
+  </main>
+
+  <dialog id="paused">
+    <h2>Paused for everyone</h2>
+    <button type="button" id="resume" class="primary">Keep playing</button>
+    <button type="button" id="stop">End my round</button>
+  </dialog>
+  <dialog id="offline"><h2>Connection lost</h2><p>Trying to get you back in…</p></dialog>
+
+  <template id="seat">
+    <article class="seat">
+      <header><h2 class="name"></h2><span class="wins"></span></header>
+      <div class="shoulders">
+        <span class="weather"><svg><use/></svg><span class="sr"></span></span>
+        <span class="neck"><canvas class="next"></canvas></span>
+        <span class="germs"><b></b> germs</span>
+      </div>
+      <div class="glass">
+        <canvas class="board"></canvas>
+        <div class="note" hidden></div>
+        <form class="setup" hidden>
+          <p class="result"></p>
+          <label class="field">Name <input name="name" maxlength="14" autocomplete="off"></label>
+          <label class="field">Germs <output></output>
+            <input name="level" type="range" min="0" max="20">
+          </label>
+          <label class="field">Speed
+            <select name="speed"><option value="0">Slow</option><option value="1">Medium</option><option value="2">Fast</option></select>
+          </label>
+          <fieldset>
+            <legend class="sr">Weather</legend>
+            <label><input type="radio" name="rain" value="yes"><svg><use href="#cloud"/></svg>Rain</label>
+            <label><input type="radio" name="rain" value="no"><svg><use href="#umbrella"/></svg>Umbrella</label>
+          </fieldset>
+          <button type="submit" class="primary ready"></button>
+          <button type="button" class="remove">Remove player</button>
+        </form>
+      </div>
+      <p class="keys"></p>
+    </article>
+  </template>
+</body>
+</html>

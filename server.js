@@ -1,0 +1,262 @@
+// Serves the page and runs the rooms. Each browser plays its own bottles and
+// reports them; the server owns who is in a room, who rains on whom, and results.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { networkInterfaces } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { randomInt } from 'node:crypto';
+import { WebSocketServer } from 'ws';
+
+const MAX_SEATS = 4, MIN_SEATS = 2, MAX_LEVEL = 20;
+const MAX_ROOMS = 1000;
+const EMPTY_ROOM_MS = 5 * 60_000;
+const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // no vowels, no accidental words
+
+const FILES = {
+  '/': ['public/index.html', 'text/html; charset=utf-8'],
+  '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
+  '/client.js': ['public/client.js', 'text/javascript; charset=utf-8'],
+  '/engine.js': ['public/engine.js', 'text/javascript; charset=utf-8'],
+  '/render.js': ['public/render.js', 'text/javascript; charset=utf-8'],
+  '/icon.svg': ['assets/icon.svg', 'image/svg+xml'],
+};
+
+const isInt = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+const isColors = (list, lo, hi) =>
+  Array.isArray(list) && isInt(list.length, lo, hi) && list.every((c) => isInt(c, 0, 2));
+const cleanName = (name) =>
+  typeof name === 'string' ? name.replace(/\p{C}/gu, '').trim().slice(0, 14) : '';
+
+function cleanSnapshot(s) {
+  if (typeof s?.board !== 'string' || !/^[0-E]{128}$/.test(s.board)) return null;
+  const piece = s.piece ?? null;
+  if (piece !== null) {
+    if (!Array.isArray(piece) || piece.length !== 5) return null;
+    const [x, y, o, a, b] = piece;
+    if (!isInt(x, 0, 7) || !isInt(y, 0, 15) || !isInt(o, 0, 3) || !isColors([a, b], 2, 2)) return null;
+  }
+  if (!isColors(s.next, 2, 2) || !isInt(s.germs, 0, 84) || !isInt(s.pending, 0, 999)) return null;
+  return { board: s.board, piece, next: s.next, germs: s.germs, pending: s.pending };
+}
+
+class Room {
+  constructor(code) {
+    this.code = code;
+    this.members = new Set();
+    this.seats = [];
+    this.phase = 'lobby';
+    this.paused = false;
+    this.nextSeat = 1;
+    this.emptySince = Date.now();
+  }
+
+  send(message) {
+    const text = JSON.stringify(message);
+    for (const socket of this.members) if (socket.readyState === 1) socket.send(text);
+  }
+
+  sync() {
+    this.send({
+      t: 'room', code: this.code, phase: this.phase, paused: this.paused,
+      seats: this.seats.map(({ id, owner, name, level, speed, rain, ready, status, place, wins, germs }) =>
+        ({ id, owner: owner.id, name, level, speed, rain, ready, status, place, wins, germs })),
+    });
+  }
+
+  addSeat(owner, prefs = {}) {
+    if (this.seats.length >= MAX_SEATS) return;
+    const id = this.nextSeat++;
+    const seat = {
+      id, owner, name: `Player ${id}`, level: 5, speed: 1, rain: true,
+      ready: false, status: 'waiting', place: null, wins: 0, germs: null, rained: 0,
+    };
+    this.seats.push(seat);
+    this.configure(seat, prefs);
+  }
+
+  configure(seat, prefs) {
+    if (cleanName(prefs.name)) seat.name = cleanName(prefs.name);
+    // The rest is fixed while this seat is mid-round.
+    if (seat.status === 'playing') return;
+    if (isInt(prefs.level, 0, MAX_LEVEL)) seat.level = prefs.level;
+    if (isInt(prefs.speed, 0, 2)) seat.speed = prefs.speed;
+    if (typeof prefs.rain === 'boolean') seat.rain = prefs.rain;
+    if (typeof prefs.ready === 'boolean') seat.ready = prefs.ready;
+  }
+
+  maybeStart() {
+    if (this.phase !== 'lobby' || this.seats.length < MIN_SEATS) return;
+    if (!this.seats.every((s) => s.ready)) return;
+    this.phase = 'playing';
+    this.paused = false;
+    for (const s of this.seats) {
+      Object.assign(s, { status: 'playing', ready: false, place: null, germs: 4 * (s.level + 1), rained: 0 });
+    }
+    this.sync();
+    this.send({ t: 'start', seed: randomInt(2 ** 31) });
+  }
+
+  rain(from, colors) {
+    if (!from.rain) return;
+    const targets = this.seats.filter((s) => s !== from && s.rain && s.status === 'playing');
+    if (!targets.length) return;
+    const to = targets[from.rained++ % targets.length]; // take turns, so nobody is singled out
+    this.send({ t: 'rain', from: from.id, to: to.id, colors });
+  }
+
+  end(seat, how) {
+    if (seat.status !== 'playing') return;
+    seat.status = how;
+    if (how === 'cleared') {
+      seat.germs = 0;
+      seat.place = this.seats.filter((s) => s.status === 'cleared').length;
+      if (seat.place === 1) seat.wins++;
+    }
+    this.maybeEnd();
+  }
+
+  maybeEnd() {
+    if (this.phase !== 'playing' || this.seats.some((s) => s.status === 'playing')) return;
+    this.phase = 'lobby';
+    this.paused = false;
+  }
+
+  leave(socket) {
+    this.members.delete(socket);
+    this.seats = this.seats.filter((s) => s.owner !== socket);
+    if (!this.members.size) this.emptySince = Date.now();
+    this.paused = false; // whoever paused may be the one who left
+    this.maybeEnd();
+    this.maybeStart();
+    this.sync();
+  }
+}
+
+export function createGameServer() {
+  const rooms = new Map();
+  let nextSocket = 1;
+
+  const http = createServer(async (req, res) => {
+    const file = FILES[req.url.split('?')[0]];
+    if (!file || (req.method !== 'GET' && req.method !== 'HEAD')) {
+      res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
+      return;
+    }
+    try {
+      const body = await readFile(new URL(file[0], import.meta.url));
+      res.writeHead(200, { 'content-type': file[1], 'cache-control': 'no-cache' }).end(body);
+    } catch {
+      res.writeHead(500).end();
+    }
+  });
+
+  const newCode = () => {
+    let code;
+    do code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
+    while (rooms.has(code));
+    return code;
+  };
+
+  function join(socket, message) {
+    if (socket.room) return;
+    let code = typeof message.room === 'string' ? message.room.toUpperCase() : null;
+    let room = code && rooms.get(code);
+    // Rooms live in memory, so a reconnecting player may rebuild one after a restart.
+    const mayCreate = !code || (message.rejoin === true && /^[A-Z]{4}$/.test(code));
+    if (!room) {
+      if (!mayCreate) return socket.send(JSON.stringify({ t: 'error', message: `There's no room called ${code.slice(0, 8)}. Check the code, or start a new room.` }));
+      if (rooms.size >= MAX_ROOMS) return socket.send(JSON.stringify({ t: 'error', message: 'The server is full. Try again in a few minutes.' }));
+      code ??= newCode();
+      room = new Room(code);
+      rooms.set(code, room);
+    }
+    if (room.seats.length >= MAX_SEATS) return socket.send(JSON.stringify({ t: 'error', message: `Room ${code} already has four players.` }));
+    socket.room = room;
+    room.members.add(socket);
+    socket.send(JSON.stringify({ t: 'welcome', you: socket.id }));
+    const seats = Array.isArray(message.seats) && message.seats.length ? message.seats.slice(0, MAX_SEATS) : [{}];
+    for (const prefs of seats) room.addSeat(socket, { ...prefs, ready: false });
+    room.sync();
+  }
+
+  function handle(socket, message) {
+    if (message.t === 'join') return join(socket, message);
+    const { room } = socket;
+    if (!room) return;
+    if (message.t === 'add') {
+      room.addSeat(socket, message.prefs ?? {});
+      return room.sync();
+    }
+    if (message.t === 'pause') {
+      if (room.phase !== 'playing' || typeof message.on !== 'boolean') return;
+      room.paused = message.on;
+      return room.sync();
+    }
+    const seat = room.seats.find((s) => s.id === message.seat && s.owner === socket);
+    if (!seat) return;
+    if (message.t === 'set') {
+      room.configure(seat, message.prefs ?? {});
+      room.maybeStart();
+      room.sync();
+    } else if (message.t === 'remove') {
+      if (room.seats.filter((s) => s.owner === socket).length < 2) return;
+      room.seats = room.seats.filter((s) => s !== seat);
+      room.maybeEnd();
+      room.maybeStart();
+      room.sync();
+    } else if (seat.status !== 'playing') {
+      return;
+    } else if (message.t === 'board') {
+      const snapshot = cleanSnapshot(message.snapshot);
+      if (!snapshot) return;
+      seat.germs = snapshot.germs;
+      const text = JSON.stringify({ t: 'board', seat: seat.id, snapshot });
+      for (const other of room.members) if (other !== socket && other.readyState === 1) other.send(text);
+    } else if (message.t === 'combo') {
+      if (isColors(message.colors, 2, 4)) room.rain(seat, message.colors);
+    } else if (message.t === 'end') {
+      if (message.how !== 'cleared' && message.how !== 'out') return;
+      room.end(seat, message.how);
+      room.sync();
+    }
+  }
+
+  const sockets = new WebSocketServer({ server: http, maxPayload: 4096 });
+  sockets.on('connection', (socket) => {
+    socket.id = nextSocket++;
+    socket.alive = true;
+    socket.on('pong', () => { socket.alive = true; });
+    socket.on('error', () => {}); // 'close' always follows
+    socket.on('close', () => socket.room?.leave(socket));
+    socket.on('message', (data) => {
+      let message;
+      try { message = JSON.parse(data); } catch { return; }
+      if (message && typeof message === 'object') handle(socket, message);
+    });
+  });
+
+  const sweep = setInterval(() => {
+    for (const socket of sockets.clients) {
+      if (!socket.alive) { socket.terminate(); continue; }
+      socket.alive = false;
+      socket.ping();
+    }
+    for (const [code, room] of rooms) {
+      if (!room.members.size && Date.now() - room.emptySince > EMPTY_ROOM_MS) rooms.delete(code);
+    }
+  }, 10_000);
+  http.on('close', () => clearInterval(sweep));
+  return { http, sockets };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT) || 3000;
+  createGameServer().http.listen(port, () => {
+    console.log(`Be Good to Each Other is running at http://localhost:${port}`);
+    for (const nets of Object.values(networkInterfaces())) {
+      for (const net of nets) {
+        if (net.family === 'IPv4' && !net.internal) console.log(`  on your network: http://${net.address}:${port}`);
+      }
+    }
+  });
+}
