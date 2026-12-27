@@ -117,6 +117,12 @@
     <button type="button" id="finish"></button>
   </dialog>
   <dialog id="helping" aria-label="How to play"><div></div><button type="button" class="primary">Got it</button></dialog>
+  <dialog id="challenges" aria-labelledby="challenges-title">
+    <h2 id="challenges-title">Challenge modes</h2>
+    <p>Optional twists, just for <span id="challenger"></span>. Turn on any you like.</p>
+    <div>{{challengeSwitches}}</div>
+    <button type="button" class="primary">Done</button>
+  </dialog>
   <dialog id="results" aria-labelledby="results-title">
     <canvas aria-hidden="true"></canvas>
     <div>
@@ -149,24 +155,23 @@
         <div class="note" hidden></div>
         <button type="button" class="closer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm4.5 10.5L20 20M10 7.5v5M7.5 10h5"/></svg></button>
         <form class="setup" hidden>
-          <p class="result"></p>
-          <label class="field">Name <input name="name" maxlength="14" autocomplete="off"></label>
-          <label class="field">{{germsLabel}} <output></output>
-            <input name="level" type="range" min="0" max="{{maxLevel}}">
-          </label>
-          <label class="field">Speed
-            <select name="speed"><option value="0">Slow</option><option value="1">Medium</option><option value="2">Fast</option></select>
-          </label>
-          <label class="switch">Speed up as you go <input name="faster" type="checkbox" role="switch"></label>
-          <fieldset>
-            <legend class="sr">Weather</legend>
-            <label><input type="radio" name="rain" value="yes"><svg><use href="#cloud"/></svg>Rain</label>
-            <label><input type="radio" name="rain" value="no"><svg><use href="#umbrella"/></svg>Umbrella</label>
-          </fieldset>
-          <details class="challenges">
-            <summary>Challenge modes <span class="chosen"></span></summary>
-            {{challengeSwitches}}
-          </details>
+          <div class="fields">
+            <p class="result"></p>
+            <label class="field">Name <input name="name" maxlength="14" autocomplete="off"></label>
+            <label class="field">{{germsLabel}} <output></output>
+              <input name="level" type="range" min="0" max="{{maxLevel}}">
+            </label>
+            <label class="field">Speed
+              <select name="speed"><option value="0">Slow</option><option value="1">Medium</option><option value="2">Fast</option></select>
+            </label>
+            <label class="switch">Speeds up <input name="faster" type="checkbox" role="switch"></label>
+            <fieldset>
+              <legend class="sr">Weather</legend>
+              <label><input type="radio" name="rain" value="yes"><svg><use href="#cloud"/></svg>Rain</label>
+              <label><input type="radio" name="rain" value="no"><svg><use href="#umbrella"/></svg>Umbrella</label>
+            </fieldset>
+            <button type="button" class="twists" aria-haspopup="dialog">Challenges <span class="chosen"></span></button>
+          </div>
           <button type="submit" class="primary ready"></button>
           <button type="button" class="remove">Remove player</button>
         </form>

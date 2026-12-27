@@ -99,7 +99,7 @@ function connect(join) {
     if (leaving) return;
     if (!room) return showError("Can't reach the game server. Check that it's running, then try again.");
     games.clear();
-    for (const id of ['paused', 'decide', 'zoom', 'results', 'helping']) if ($(id).open) $(id).close();
+    for (const id of ['paused', 'decide', 'zoom', 'results', 'helping', 'challenges']) if ($(id).open) $(id).close();
     if (!$('offline').open) $('offline').showModal();
     const seats = mySeats().length ? mySeats() : join.seats;
     const again = { room: room.code, rejoin: true, solo: room.solo, seats };
@@ -137,7 +137,7 @@ function flash(text) {
 }
 
 function startRound(seed) {
-  for (const id of ['results', 'helping']) if ($(id).open) $(id).close();
+  for (const id of ['results', 'helping', 'challenges']) if ($(id).open) $(id).close();
   games.clear();
   snapshots.clear();
   showers.clear();
@@ -324,6 +324,22 @@ $('helping').querySelector('div').append(...$('how').cloneNode(true).children);
 $('helping').querySelector('button').addEventListener('click', () => $('helping').close());
 $('help').addEventListener('click', () => $('helping').showModal());
 
+// One panel explains the challenges and sets them for whichever player opened it.
+let challenger = null; // seat id
+const challengeInputs = [...$('challenges').querySelectorAll('input')];
+function renderChallenges() {
+  const seat = mySeats().find((s) => s.id === challenger);
+  if (!seat) return $('challenges').close();
+  $('challenger').textContent = mySeats().length > 1 ? seat.name : 'you';
+  for (const input of challengeInputs) input.checked = seat.challenges.includes(input.value);
+}
+for (const input of challengeInputs) {
+  input.addEventListener('change', () => {
+    send({ t: 'set', seat: challenger, prefs: { challenges: challengeInputs.filter((i) => i.checked).map((i) => i.value) } });
+  });
+}
+$('challenges').querySelector('button').addEventListener('click', () => $('challenges').close());
+
 const inRound = (seat) => seat?.status === 'playing' || seat?.status === 'deciding';
 const canWatch = (seat) => inRound(seat) && seat.owner !== me && !mySeats().some(inRound);
 
@@ -363,10 +379,11 @@ function makeCard(seat) {
   form.elements.level.addEventListener('input', (e) => set({ level: Number(e.target.value) }));
   form.elements.speed.addEventListener('change', (e) => set({ speed: Number(e.target.value) }));
   form.elements.faster.addEventListener('change', (e) => set({ faster: e.target.checked }));
-  const switches = [...form.querySelectorAll('[name=challenge]')];
-  for (const input of switches) {
-    input.addEventListener('change', () => set({ challenges: switches.filter((s) => s.checked).map((s) => s.value) }));
-  }
+  form.querySelector('.twists').addEventListener('click', () => {
+    challenger = seat.id;
+    renderChallenges();
+    $('challenges').showModal();
+  });
   for (const radio of form.elements.rain) radio.addEventListener('change', () => set({ rain: radio.value === 'yes' }));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -418,12 +435,12 @@ function renderSeats() {
     if (document.activeElement !== fields.level) fields.level.value = seat.level;
     fields.speed.value = seat.speed;
     fields.faster.checked = seat.faster;
-    for (const input of form.querySelectorAll('[name=challenge]')) input.checked = seat.challenges.includes(input.value);
     q('.chosen').textContent = challengeNames(seat) || 'None';
     fields.rain.value = seat.rain ? 'yes' : 'no';
     q('output').textContent = rules.germs(seat.level);
     q('.remove').hidden = mine.length < 2;
   }
+  if ($('challenges').open) renderChallenges();
   renderEmpty(list);
 }
 

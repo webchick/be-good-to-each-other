@@ -47,14 +47,14 @@ async function loadEdition(name) {
 async function renderPage({ rules, words }) {
   const html = await readFile(new URL('public/index.html', import.meta.url), 'utf8');
   const each = (draw) => Object.entries(CHALLENGES).map(([id, { name, icon }]) => {
-    if (!words.challenges[id]) throw new Error(`words.js doesn't describe this challenge: ${id}`);
+    if (!words.challenges[id]?.short || !words.challenges[id].full) throw new Error(`words.js doesn't describe this challenge: ${id}`);
     return draw(id, name, `<svg><use href="#${icon}"/></svg>`);
   }).join('');
   const values = {
     ...words,
     maxLevel: rules.maxLevel,
-    challengeHelp: each((id, name, icon) => `<dt>${icon}${name}</dt><dd>${words.challenges[id]}</dd>`),
-    challengeSwitches: each((id, name, icon) => `<label class="switch"><span>${icon}${name}</span><input name="challenge" value="${id}" type="checkbox" role="switch"></label>`),
+    challengeHelp: each((id, name, icon) => `<dt>${icon}${name}</dt><dd>${words.challenges[id].short}</dd>`),
+    challengeSwitches: each((id, name, icon) => `<label class="challenge">${icon}<b>${name}</b><span id="about-${id}">${words.challenges[id].full}</span><input value="${id}" aria-label="${name}" aria-describedby="about-${id}" type="checkbox" role="switch"></label>`),
   };
   return html.replace(/\{\{(\w+)\}\}/g, (_, key) => {
     if (!(key in values)) throw new Error(`index.html needs a word this edition lacks: ${key}`);

@@ -9,7 +9,10 @@ export default {
   ruleRain: 'Clear two or more lines in one go and stray kites fall on another player. Theirs can fall on you.',
   ruleUmbrella: 'No rain in, no rain out. Just you and the clouds. Everyone picks for themselves.',
   challenges: {
-    wind: 'Every eighth pair, a gust pushes the top kites one step.',
+    wind: {
+      short: 'Every eighth pair, a gust pushes the top kites one step.',
+      full: 'Every eighth pair, a gust blows across your sky. If the top of a column is a kite, it slides one step sideways, if there’s room. Clouds stay put. An arrow above your sky shows which way the wind will blow, and counts down to it.',
+    },
   },
   germ: 'cloud',
   germs: 'clouds',

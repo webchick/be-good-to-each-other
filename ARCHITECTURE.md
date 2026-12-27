@@ -81,7 +81,8 @@ their own, and they work in both editions. Wind is the first.
 To add one:
 
 1. List it in `public/challenges.js`, and add its icon to `index.html`.
-2. Describe it in each edition's `words.js`, under `challenges`.
+2. Describe it in each edition's `words.js`, under `challenges`: `short` for How to play,
+   and `full` for the panel where players turn it on.
 3. Make it happen in `engine.js`, where `this.challenges.has('its id')`.
 
 The switches, the instructions and the server's checks come from that list. The server

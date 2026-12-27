@@ -9,7 +9,10 @@ export default {
   ruleRain: 'Clear two or more lines in one go and loose halves fall on another player. Theirs can fall on you.',
   ruleUmbrella: 'No rain in, no rain out. Just you and the germs. Everyone picks for themselves.',
   challenges: {
-    wind: 'Every eighth capsule, a gust pushes loose top halves one step.',
+    wind: {
+      short: 'Every eighth capsule, a gust pushes loose top halves one step.',
+      full: 'Every eighth capsule, a gust blows across your bottle. If the top of a column is a loose half, it slides one step sideways, if there’s room. Whole capsules and germs stay put. An arrow above your bottle shows which way the wind will blow, and counts down to it.',
+    },
   },
   germ: 'germ',
   germs: 'germs',
