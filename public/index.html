@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="{{themeColor}}">
   <title>{{title}}</title>
+  <script>
+    // Before anything is drawn, so a dark page never flashes light.
+    try { document.documentElement.dataset.theme = JSON.parse(localStorage.getItem('theme')) || ''; } catch { /* private window */ }
+    if (!document.documentElement.dataset.theme) {
+      document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+  </script>
   <link rel="icon" href="/edition/icon.svg">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/edition/skin.css">
@@ -14,11 +21,18 @@
   <svg hidden>
     <symbol id="cloud" viewBox="0 0 48 40">
       <path fill="#fff" d="M13 26a9 9 0 0 1-1-18 12 12 0 0 1 22-1 9.6 9.6 0 0 1 1 19z"/>
-      <path stroke="#1769ab" stroke-width="3" stroke-linecap="round" d="m15 31-2 5m12-5-2 5m12-5-2 5"/>
+      <path style="stroke: var(--rain)" stroke-width="3" stroke-linecap="round" d="m15 31-2 5m12-5-2 5m12-5-2 5"/>
     </symbol>
     <symbol id="umbrella" viewBox="0 0 48 40">
-      <path fill="none" stroke="#14243a" stroke-width="3" stroke-linecap="round" d="M24 3v29a4 4 0 0 1-8 0"/>
-      <path fill="#ffcb3d" stroke="#14243a" stroke-width="2.5" stroke-linejoin="round" d="M4 22a20 17 0 0 1 40 0q-5-4-10 0-5-4-10 0-5-4-10 0-5-4-10 0z"/>
+      <path fill="none" style="stroke: var(--ink)" stroke-width="3" stroke-linecap="round" d="M24 3v29a4 4 0 0 1-8 0"/>
+      <path fill="#ffcb3d" style="stroke: var(--ink)" stroke-width="2.5" stroke-linejoin="round" d="M4 22a20 17 0 0 1 40 0q-5-4-10 0-5-4-10 0-5-4-10 0-5-4-10 0z"/>
+    </symbol>
+    <symbol id="moon" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M20.5 14.5A9 9 0 0 1 9.5 3.5a9 9 0 1 0 11 11z"/>
+    </symbol>
+    <symbol id="sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="5" fill="currentColor"/>
+      <path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/>
     </symbol>
     <symbol id="wind" viewBox="0 0 48 40">
       <path fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" d="M4 15h24a6 6 0 1 0-6-6M4 23h34a6 6 0 1 1-6 6M4 31h14a4 4 0 1 1-4 4"/>
@@ -26,6 +40,7 @@
   </svg>
 
   <main id="home">
+    <button type="button" class="theme" aria-label="Dark mode"><svg class="moon"><use href="#moon"/></svg><svg class="sun"><use href="#sun"/></svg></button>
     <section class="intro">
       <h1>{{title}}</h1>
       <p class="lede">{{lede}}</p>
@@ -77,6 +92,7 @@
       <button type="button" id="help">How to play</button>
       <button type="button" id="pause">Pause</button>
       <button type="button" id="sound" aria-pressed="true">Sound on</button>
+      <button type="button" class="theme" aria-label="Dark mode"><svg class="moon"><use href="#moon"/></svg><svg class="sun"><use href="#sun"/></svg></button>
       <button type="button" id="leave">Leave</button>
     </header>
     <div id="seats"></div>

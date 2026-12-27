@@ -478,6 +478,24 @@ function showSound() {
   $('sound').textContent = soundOn ? 'Sound on' : 'Sound off';
   $('sound').setAttribute('aria-pressed', soundOn);
 }
+/* Dark mode follows the device until someone picks for themselves. */
+const root = document.documentElement;
+const deviceDark = matchMedia('(prefers-color-scheme: dark)');
+function showTheme(theme) {
+  root.dataset.theme = theme;
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--sky').trim();
+  for (const button of document.querySelectorAll('.theme')) button.setAttribute('aria-pressed', theme === 'dark');
+}
+for (const button of document.querySelectorAll('.theme')) {
+  button.addEventListener('click', () => {
+    const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    store.set('theme', theme);
+    showTheme(theme);
+  });
+}
+deviceDark.addEventListener('change', () => { if (!store.get('theme')) showTheme(deviceDark.matches ? 'dark' : 'light'); });
+showTheme(root.dataset.theme);
+
 const pause = (on) => send({ t: 'pause', on });
 $('pause').addEventListener('click', () => pause(true));
 $('resume').addEventListener('click', () => pause(false));

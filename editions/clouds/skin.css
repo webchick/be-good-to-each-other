@@ -6,11 +6,26 @@
   --cloud: #fff8f1;
   --sun: #ffc94a;
   --rim: #fff8f1;
+  --tile: #f6d9c6;
+  --glass: #2b2145;
+  --on-sun: #2b2145;
+  --hint: #75627f;
+  --focus: #7a2f8f;
+  --error: #9a1035;
   --ratio: calc(10 / 15);
 }
-input::placeholder { color: #75627f; }
-:focus-visible { outline-color: #7a2f8f; }
-#error { color: #9a1035; }
+:root[data-theme=dark] {
+  --sky: #171029;
+  --ink: #fbeadf;
+  --ink-soft: #cdb8d0;
+  --cloud: #41335c;
+  --bright: #564474;
+  --tile: #5a4878;
+  --rim: #a893b8;
+  --hint: #bfaccb;
+  --focus: #e3a4f2;
+  --error: #ffa3b8;
+}
 .demo { width: min(330px, 45vh); }
 .how ul { margin-bottom: .6rem; }
 .glass { border-radius: 14px; }

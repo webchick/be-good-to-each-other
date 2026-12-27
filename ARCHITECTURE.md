@@ -67,6 +67,12 @@ edition.
 Shared code uses the first version's names: a *germ* is whatever you're
 clearing (a cloud, in storm clouds) and a *bottle* is one player's board.
 
+## Dark mode
+
+It follows the device until the player presses the moon or sun button. Colors are CSS
+variables, set in `public/style.css` and again for dark under
+`:root[data-theme=dark]`. An edition that changes colors in `skin.css` should set both.
+
 ## Challenge modes
 
 Optional twists, all off by default, so the game starts out classic. Each player picks
