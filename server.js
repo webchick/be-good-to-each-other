@@ -9,6 +9,7 @@ import { WebSocketServer } from 'ws';
 
 const MAX_SEATS = 4, MAX_LEVEL = 20;
 const MAX_ROOMS = 1000;
+const MAX_REMEMBERED = 20; // departed players per room
 const READY_MS = 30_000;
 const DECIDE_MS = 20_000;
 const EMPTY_ROOM_MS = 5 * 60_000;
@@ -49,6 +50,10 @@ class Room {
     this.decideMs = decideMs;
     this.clock = null; // running once enough players are ready but not all
     this.starters = 0;
+    // Kept apart from the seats, so a winner who drops out has still won.
+    this.winner = null;
+    this.finishers = 0;
+    this.pastWins = new Map(); // a departed player's key -> wins, in case they return
     this.members = new Set();
     this.seats = [];
     this.phase = 'lobby';
@@ -66,18 +71,19 @@ class Room {
     this.send({
       t: 'room', code: this.code, startsIn: this.clock ? Math.max(0, this.startsAt - Date.now()) : null,
       decidesIn: this.seats.some((s) => s.status === 'deciding') ? Math.max(0, this.decideBy - Date.now()) : null,
+      winner: this.winner, starters: this.starters,
       solo: this.solo, phase: this.phase, paused: this.paused,
       seats: this.seats.map(({ id, owner, name, level, speed, faster, rain, ready, status, place, wins, germs }) =>
         ({ id, owner: owner.id, name, level, speed, faster, rain, ready, status, place, wins, germs })),
     });
   }
 
-  addSeat(owner, prefs = {}) {
+  addSeat(owner, prefs = {}, wins = 0) {
     if (this.seats.length >= MAX_SEATS) return;
     const id = this.nextSeat++;
     const seat = {
       id, owner, name: `Player ${id}`, level: 5, speed: 1, faster: true, rain: true,
-      ready: false, status: 'waiting', place: null, wins: 0, germs: null, rained: 0,
+      ready: false, status: 'waiting', place: null, wins, germs: null, rained: 0,
     };
     this.seats.push(seat);
     if (this.clock) this.startClock(); // give a newcomer the full time
@@ -123,6 +129,8 @@ class Room {
     this.phase = 'playing';
     this.paused = false;
     this.starters = this.seats.filter((s) => s.ready).length;
+    this.winner = null;
+    this.finishers = 0;
     for (const s of this.seats) {
       Object.assign(s, s.ready
         ? { status: 'playing', germs: 4 * (s.level + 1), rained: 0 }
@@ -146,24 +154,28 @@ class Room {
     if (seat.status !== 'playing') return;
     if (how === 'cleared') {
       seat.germs = 0;
-      if (!seat.place) {
-        seat.place = 1 + this.seats.filter((s) => s.place).length;
-        if (seat.place === 1 && this.starters > 1) seat.wins++; // beating nobody isn't a win
-      }
+      if (!seat.place) this.finish(seat);
     }
     // Someone who had already won as the last one standing keeps that win.
     seat.status = how === 'out' && seat.place ? 'survived' : how;
     this.update();
   }
 
+  /** Give a seat the next finishing place. The first one wins. */
+  finish(seat) {
+    seat.place = ++this.finishers;
+    if (seat.place > 1) return;
+    this.winner = { id: seat.id, name: seat.name };
+    if (this.starters > 1) seat.wins++; // beating nobody isn't a win
+  }
+
   maybeEnd() {
     if (this.phase !== 'playing') return;
     const left = this.seats.filter((s) => s.status === 'playing' || s.status === 'deciding');
-    const won = this.seats.some((s) => s.place === 1);
-    if (left.length === 1 && this.starters > 1 && !won) {
+    if (left.length === 1 && this.starters > 1 && !this.winner) {
       // The last one standing wins, then chooses whether to finish their bottle.
-      Object.assign(left[0], { status: 'deciding', place: 1 });
-      left[0].wins++;
+      this.finish(left[0]);
+      left[0].status = 'deciding';
       this.paused = false;
       this.decideBy = Date.now() + this.decideMs;
       this.decision = setTimeout(() => this.decide(left[0], false), this.decideMs);
@@ -185,6 +197,10 @@ class Room {
 
   leave(socket) {
     this.members.delete(socket);
+    if (socket.key) {
+      this.pastWins.set(socket.key, this.seats.filter((s) => s.owner === socket).map((s) => s.wins));
+      if (this.pastWins.size > MAX_REMEMBERED) this.pastWins.delete(this.pastWins.keys().next().value);
+    }
     this.seats = this.seats.filter((s) => s.owner !== socket);
     if (!this.members.size) this.emptySince = Date.now();
     this.paused = false; // whoever paused may be the one who left
@@ -236,7 +252,11 @@ export function createGameServer({ readyMs = READY_MS, decideMs = DECIDE_MS } = 
     room.members.add(socket);
     socket.send(JSON.stringify({ t: 'welcome', you: socket.id }));
     const seats = Array.isArray(message.seats) && message.seats.length ? message.seats.slice(0, MAX_SEATS) : [{}];
-    for (const prefs of seats) room.addSeat(socket, { ...prefs, ready: false });
+    // The key is private to one browser tab, so only its owner can claim these wins.
+    if (typeof message.key === 'string' && message.key.length >= 16 && message.key.length <= 64) socket.key = message.key;
+    const wins = room.pastWins.get(socket.key) ?? [];
+    room.pastWins.delete(socket.key);
+    seats.forEach((prefs, i) => room.addSeat(socket, { ...prefs, ready: false }, wins[i]));
     room.sync();
   }
 

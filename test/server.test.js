@@ -233,3 +233,37 @@ test('undoing ready stops the clock', async () => {
   await new Promise((r) => setTimeout(r, 400));
   assert.ok(!a.inbox.some((m) => m.t === 'start'));
 });
+
+test('the winner stays the winner after their computer goes to sleep', async () => {
+  const [a, b] = await game([true, true]);
+  a.send({ t: 'end', seat: 1, how: 'cleared' });
+  await b.until(room((m) => m.seats[0].status === 'cleared'));
+  a.socket.terminate();
+  const alone = await b.until(room((m) => m.seats.length === 1));
+  assert.equal(alone.seats[0].status, 'playing');
+  b.send({ t: 'end', seat: 2, how: 'cleared' });
+  const done = await b.until(room((m) => m.phase === 'lobby'));
+  assert.deepEqual([done.winner.id, done.starters], [1, 2]);
+  assert.deepEqual(result(done.seats[0]), ['cleared', 0, 2]);
+});
+
+test('coming back after a dropped connection keeps your wins, and only yours', async () => {
+  const key = 'a-long-enough-private-key';
+  const a = await connect({ key });
+  const { code } = await a.until(room());
+  const b = await connect({ room: code });
+  await b.until(room());
+  a.send({ t: 'set', seat: 1, prefs: { ready: true } });
+  b.send({ t: 'set', seat: 2, prefs: { ready: true } });
+  await b.until((m) => m.t === 'start');
+  a.send({ t: 'end', seat: 1, how: 'cleared' });
+  await b.until(room((m) => m.seats[0].wins === 1));
+  a.socket.terminate();
+  await b.until(room((m) => m.seats.length === 1));
+  const stranger = await connect({ room: code, key: 'someone-elses-private-key' });
+  assert.equal((await stranger.until(room())).seats.at(-1).wins, 0);
+  const again = await connect({ room: code, key });
+  const { seats } = await again.until(room());
+  assert.equal(seats.at(-1).wins, 1);
+  assert.ok(!JSON.stringify(seats).includes(key));
+});

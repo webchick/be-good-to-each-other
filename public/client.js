@@ -74,9 +74,21 @@ const sounds = {
 
 /* ---------- Connection ---------- */
 
+// Lets this tab reclaim its win count after a dropped connection.
+function tabKey() {
+  try {
+    let key = sessionStorage.getItem('key');
+    if (!key) {
+      key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
+      sessionStorage.setItem('key', key);
+    }
+    return key;
+  } catch { return undefined; }
+}
+
 function connect(join) {
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
-  socket.onopen = () => send({ t: 'join', ...join });
+  socket.onopen = () => send({ t: 'join', key: tabKey(), ...join });
   socket.onmessage = ({ data }) => receive(JSON.parse(data));
   socket.onclose = () => {
     if (leaving) return;
@@ -260,13 +272,14 @@ function updateLastStand(before) {
 /** Everyone who played gets a moment with the result before the menu comes back. */
 function updateResults(before) {
   const mine = mySeats();
-  const winner = room.seats.find((s) => s.place === 1);
-  const youWon = winner?.owner === me;
+  const { winner } = room; // they may have left since
+  const winning = room.seats.find((s) => s.id === winner?.id);
+  const youWon = winning?.owner === me;
   const name = youWon && mine.length === 1 ? 'You' : winner?.name;
   if (room.phase === 'lobby') {
     const played = room.seats.filter((s) => s.status !== 'waiting');
     if (!mine.some((s) => s.status !== 'waiting')) return; // sat this one out
-    const solo = played.length === 1 && played[0].status !== 'survived';
+    const solo = room.starters === 1;
     const allClear = played.every((s) => s.status === 'cleared');
     if (solo) {
       return allClear ? showResults('You did it!', 'Every last germ is gone.', [], true)
@@ -276,7 +289,7 @@ function updateResults(before) {
     return showResults(winner ? `${name} won!` : 'Round over', allClear ? 'And everyone cleared their bottle!' : '', order, Boolean(winner));
   }
   // Won while others play on. Don't cover the screen if one of them is on this device.
-  const justWon = youWon && winner.status === 'cleared' && before.seats.find((s) => s.id === winner.id)?.status === 'playing';
+  const justWon = youWon && winning.status === 'cleared' && before.seats.find((s) => s.id === winner.id)?.status === 'playing';
   if (justWon && !mine.some(inRound)) showResults(`${name} won!`, 'The others are still playing.', [], true, 'Watch them finish');
 }
 
@@ -321,15 +334,15 @@ $('zoom').addEventListener('close', () => { zoomed = null; });
 function roundSummary() {
   const survivor = room.seats.find((s) => s.status === 'survived');
   if (survivor) return `${survivor.name} is the last one standing and wins!`;
-  if (room.seats.length === 1) return room.seats[0].status === 'cleared' ? 'You cleared every germ!' : 'So close. Have another go?';
-  const winner = room.seats.find((s) => s.place === 1);
+  if (room.starters === 1 && room.seats.length) return room.seats[0].status === 'cleared' ? 'You cleared every germ!' : 'So close. Have another go?';
+  const { winner } = room;
   if (room.seats.length > 1 && room.seats.every((s) => s.status === 'cleared')) return `Everyone cleared their bottle! ${winner?.name ?? ''} was first.`;
   return winner ? `${winner.name} wins the round.` : 'Nobody cleared it this time.';
 }
 
 function resultText(seat) {
   if (seat.status === 'survived' || seat.status === 'deciding') return 'Last one standing!';
-  if (seat.status === 'cleared' && room.seats.length === 1) return 'All clear!';
+  if (seat.status === 'cleared' && room.starters === 1) return 'All clear!';
   if (seat.status === 'cleared') return ['', 'Cleared first!', 'Cleared second', 'Cleared third', 'Cleared fourth'][seat.place];
   if (seat.status === 'out') return `Out with ${seat.germs} left`;
   return '';
