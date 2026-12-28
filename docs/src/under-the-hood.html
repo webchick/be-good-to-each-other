@@ -149,6 +149,8 @@ table{width:100%;border-collapse:collapse;font-size:.92rem}td,th{text-align:left
 const LOG=/*LOG*/;const REPO='/*REPO*/';
 const $=id=>document.getElementById(id);const engine=createEngine(rules),{Bottle}=engine;const calm=matchMedia('(prefers-reduced-motion: reduce)');
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
+/** A theme color as a canvas can use it. */
+const color=name=>{const e=$('lanes');e.style.color=`var(${name})`;return getComputedStyle(e).color;};
 const link=(file,line,name)=>{const a=el('a',name??`${file}:${line}`);a.href=`${REPO}${file}#L${line}`;a.target='_blank';a.rel='noopener';return a;};
 
 /* loop */
@@ -157,7 +159,7 @@ function restart(){const o={seed:77,level:3,speed:1};A=new Bottle(o);B=new Bottl
 for(const [name,v] of rates){const b=el('button',name);b.setAttribute('aria-pressed',v===hz);b.onclick=()=>{hz=v;for(const x of $('hz').children)x.setAttribute('aria-pressed',x===b);restart();loopText();};$('hz').append(b);}
 function loopText(){$('loopSay').textContent={30:'Slow screen: each refresh pays off 2 ticks. The one-per-refresh game runs at half speed.',60:'The screen and the game happen to match, so both boards agree. This is where the bug would hide.',120:'Fast screen: every other refresh pays off a tick. The one-per-refresh game runs twice as fast.',1:'A refresh only comes once a second, so it pays off about 60 ticks at once. The capsule jumps, but it\'s where it should be.'}[hz];}
 function virtualFrame(ms,now){frames++;marks.push({at:now,k:0});debt+=Math.min(ms,2000);let n=0;for(;debt>=1000/60-1e-6;debt-=1000/60){A.step();ticks++;n++;}for(let i=0;i<n;i++)marks.push({at:now-(n-1-i)*Math.min(1000/60,ms/n),k:1});B.step();nCount++;if(A.over||B.over)restart();}
-function drawLanes(now){const c=$('lanes'),r=devicePixelRatio||1,w=c.clientWidth*r,h=c.clientHeight*r;if(!w)return;if(c.width!==w|0||c.height!==h|0){c.width=w;c.height=h;}const g=c.getContext('2d'),cs=getComputedStyle(document.documentElement);g.clearRect(0,0,w,h);const span=hz===1?3000:600;marks=marks.filter(m=>now-m.at<span+100);g.font=`${12*r}px ${getComputedStyle(document.body).fontFamily}`;g.fillStyle=cs.getPropertyValue('--muted-foreground');g.fillText('Screen refreshes',0,12*r);g.fillText('Game ticks',0,58*r);for(const m of marks){const x=w-(now-m.at)/span*w;g.fillStyle=cs.getPropertyValue(m.k?'--primary':'--foreground');g.fillRect(x,(m.k?64:18)*r,2*r,22*r);}}
+function drawLanes(now){const c=$('lanes'),r=devicePixelRatio||1,w=c.clientWidth*r,h=c.clientHeight*r;if(!w)return;if(c.width!==w|0||c.height!==h|0){c.width=w;c.height=h;}const g=c.getContext('2d');g.clearRect(0,0,w,h);const span=hz===1?3000:600;marks=marks.filter(m=>now-m.at<span+100);g.font=`${12*r}px ${getComputedStyle(document.body).fontFamily}`;g.fillStyle=color('--muted-foreground');g.fillText('Screen refreshes',0,12*r);g.fillText('Game ticks',0,58*r);for(const m of marks){const x=w-(now-m.at)/span*w;g.fillStyle=color(m.k?'--primary':'--foreground');g.fillRect(x,(m.k?64:18)*r,2*r,22*r);}}
 function gravityText(){const n=Number($('caps').value),t=s=>rules.gravity(s,Math.min(49,Math.floor(n/10)));$('capsOut').textContent=n;$('gravSay').textContent=`Medium drops a row every ${t(1)} ticks, or ${(60/t(1)).toFixed(1)} rows a second. Slow is at ${(60/t(0)).toFixed(1)} and fast is at ${(60/t(2)).toFixed(1)}.`;}
 $('caps').oninput=gravityText;
 
