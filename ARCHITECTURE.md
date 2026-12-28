@@ -16,8 +16,8 @@ and `pg` for the optional high score board.
 **The main idea: each browser plays its own board, and the server referees the
 rest.** Your moves never wait for the network, so a slow connection only delays
 how you see other people. The price is that the server trusts what browsers
-report. That is fine among family, but a public leaderboard would need the
-server to check each game.
+report. That is fine among family or for a stream, but a lasting public leaderboard
+would need the server to check each game.
 
 ## The files
 
@@ -32,7 +32,7 @@ server to check each game.
 | `public/index.html` | The page, with `{{words}}` the server fills in. |
 | `public/style.css` | Layout, with colors and board shape as variables. |
 | `editions/<name>/` | Everything that makes one version of the game look and play its own way. |
-| `test/` | `engine` and `server` for pills and rooms, `clouds` for storm clouds. |
+| `test/` | `engine` and `server` for pills and rooms, `clouds` for storm clouds, `scores` for the boards. |
 
 A room holds eight players, up to four of them on one device. With five or more, the page
 gets the `crowd` class: everyone else's board is drawn small, phones show a ranking until
@@ -103,12 +103,13 @@ Only germs score. One is worth 100 points on slow, 200 on medium and 300 on fast
 each extra germ in the same move, chain reactions included, doubles the last, up to
 the sixth. `germPoints()` in `engine.js` is the whole rule.
 
-The high score board is for one family. Environment variables turn it on:
+There can be two private high score boards, one for the family and one for a stream.
+Environment variables turn them on:
 
 | Variable | Without it |
 |---|---|
-| `FAMILY_KEY`: any private text of 16 characters or more | No board, and no sign of one |
-| `STREAM_KEY`: a second key, optional | No separate board for a stream |
+| `FAMILY_KEY`: any private text of 16 characters or more | No family board, and no sign of one |
+| `STREAM_KEY`: a different key, the same length or more | No stream board |
 | `DATABASE_URL`: a Postgres address | Scores last until the server stops |
 
 - **The family link** is the site's address with `#family=<the key>`. The page keeps the
@@ -124,7 +125,7 @@ The high score board is for one family. Environment variables turn it on:
   rank. It skips scores that are impossible for the germs cleared or the time taken,
   but a determined cheat could still send a believable one.
 - **If the database is down,** games go on. Saving is retried for a few seconds.
-- Each edition has its own board, in the same table.
+- Each edition has its own boards. They all share one table.
 
 ## The engine
 
@@ -154,7 +155,8 @@ rain don't, so rain can't bounce back and forth.
 
 1. **Getting ready.** The round starts when everyone is ready. Once two are, the
    rest have 30 seconds, then sit out. A solo room can start with one.
-2. **Playing.** Browsers send board snapshots, at most 20 a second. Clearing two or
+2. **Playing.** Browsers send board snapshots, at most 20 a second, or
+   10 with five or more players. Clearing two or
    more lines sends `combo`, and the server passes the rain to the next player who
    has rain on, taking turns so nobody is singled out.
 3. **Finishing.** The first to clear wins. If everyone else is out first, the last
@@ -168,7 +170,7 @@ All are JSON with a `t` for type.
 
 | Browser to server | Meaning |
 |---|---|
-| `join` | Enter or create a room, with the family key if there is one |
+| `join` | Enter or create a room, with a board's key if there is one |
 | `add`, `remove` | Another player on this device |
 | `set` | Name, level, speed, speeding up, rain, challenges, ready |
 | `board` | A snapshot of my board |
@@ -184,7 +186,7 @@ All are JSON with a `t` for type.
 | `start` | Begin, with this seed |
 | `board` | Someone else's snapshot |
 | `rain` | Who rained on whom, and the colors |
-| `scored` | Where your score landed on the family board |
+| `scored` | Where your score landed on your board |
 | `error` | Couldn't join, and why |
 
 The server checks the shape and range of what it receives, and that a player only
@@ -216,5 +218,5 @@ would then update together from one push.
 
 `npm test` runs everything in a few seconds. The engine tests include random play
 that checks the board never becomes inconsistent. The server tests start a real
-server and connect real sockets to it. To test the board against Postgres as well, give
+server and connect real sockets to it. To test the scores against Postgres as well, give
 it an empty database: `TEST_DATABASE_URL=postgres://... npm test`.
