@@ -2,7 +2,7 @@
 
 # Be Good to Each Other
 
-A falling-capsule puzzle game for two to four players, or one on
+A falling-capsule puzzle game for two to eight players, or one on
 your own, in the browser. Line up
 four of a color to clear the germs in your bottle. First to zero wins, and
 everyone else gets to finish. If everyone else tops out first, the last player

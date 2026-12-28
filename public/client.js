@@ -48,6 +48,8 @@ const snapshots = new Map(); // seat id -> latest snapshot from elsewhere
 const showers = new Map();   // seat id -> when rain last hit
 const lastSent = new Map();  // seat id -> { text, at }
 const cards = new Map();     // seat id -> DOM
+const MAX_SEATS = 8;
+const crowded = () => room.seats.length > 4; // everyone else's board is drawn small
 
 const mySeats = () => (room?.seats ?? []).filter((s) => s.owner === me);
 const send = (message) => socket?.readyState === 1 && socket.send(JSON.stringify(message));
@@ -199,7 +201,7 @@ function startRound(seed) {
 function share(id, bottle, now = false) {
   const last = lastSent.get(id);
   const at = performance.now();
-  if (!now && last && at - last.at < 50) return;
+  if (!now && last && at - last.at < (crowded() ? 100 : 50)) return; // each one goes to everybody
   const snapshot = bottle.snapshot();
   const text = JSON.stringify(snapshot);
   if (text === last?.text) return;
@@ -260,6 +262,10 @@ function updateRoom(next) {
   const playing = room.phase === 'playing';
   // Someone sitting a round out keeps the lobby layout, with its settings form.
   document.body.classList.toggle('playing', playing && mySeats().some((s) => s.status !== 'waiting'));
+  document.body.classList.toggle('crowd', crowded());
+  document.body.classList.toggle('watching', playing && !mySeats().some(inRound));
+  $('seats').style.setProperty('--mine', mySeats().length || 1);
+  $('seats').style.setProperty('--columns', Math.ceil((room.seats.length - mySeats().length) / 2) || 1);
   // Room for the forecast, on every board so they stay lined up.
   document.body.classList.toggle('windy', room.seats.some((s) => s.challenges.includes('wind')));
   const mineActive = mySeats().some((s) => s.status === 'playing');
@@ -343,12 +349,13 @@ function showResults(title, detail, order, party, button = 'Next round') {
     const row = document.createElement('li');
     const name = document.createElement('b');
     name.textContent = seat.name;
-    row.append(name, `${resultText(seat)}\n${points(seat.score)}`);
+    row.append(name, `${resultText(seat)}${order.length > 4 ? ' · ' : '\n'}${points(seat.score)}`);
     return row;
   }));
   el.querySelector('.rank').textContent = rankText();
   el.querySelector('button').textContent = button;
   el.classList.toggle('party', party);
+  el.classList.toggle('long', order.length > 4);
   if (!el.open) el.showModal();
   clearTimeout(resultsTimer);
   resultsTimer = setTimeout(() => el.close(), RESULTS_MS);
@@ -478,7 +485,7 @@ function roundSummary() {
 function resultText(seat) {
   if (seat.status === 'survived' || seat.status === 'deciding') return 'Last one standing!';
   if (seat.status === 'cleared' && room.starters === 1) return 'All clear!';
-  if (seat.status === 'cleared') return ['', 'Cleared first!', 'Cleared second', 'Cleared third', 'Cleared fourth'][seat.place];
+  if (seat.status === 'cleared') return ['', 'Cleared first!', 'Cleared second', 'Cleared third', 'Cleared fourth', 'Cleared fifth', 'Cleared sixth', 'Cleared seventh', 'Cleared eighth'][seat.place];
   if (seat.status === 'out') return `Out with ${seat.germs} left`;
   return '';
 }
@@ -558,18 +565,18 @@ function renderSeats() {
 
 function renderEmpty(list) {
   list.querySelector('.empty')?.remove();
-  if (room.phase === 'playing' || room.seats.length >= 4) return;
+  if (room.phase === 'playing' || room.seats.length >= MAX_SEATS) return;
   const box = document.createElement('div');
   box.className = 'empty';
   const text = document.createElement('p');
   const touch = matchMedia('(pointer: coarse)').matches; // one set of on-screen buttons, so one player
-  text.textContent = `Send a friend the invite link${touch ? '' : ', or share this keyboard'}.`;
+  text.textContent = `Send a friend the invite link${touch || mySeats().length >= KEYS.length ? '' : ', or share this keyboard'}.`;
   const add = document.createElement('button');
   add.type = 'button';
   add.textContent = 'Add a player here';
   add.addEventListener('click', () => send({ t: 'add', prefs: { ...store.get('seats', [])[mySeats().length], ready: false } }));
   box.append(text);
-  if (!touch) box.append(add);
+  if (!touch && mySeats().length < KEYS.length) box.append(add);
   list.append(box);
 }
 
@@ -580,6 +587,7 @@ function noteFor(seat, now) {
   if (seat.status === 'waiting' || room.phase === 'lobby') {
     const speed = ['Slow', 'Medium', 'Fast'][seat.speed];
     const state = room.phase === 'playing' ? 'Joins next round' : seat.ready ? 'Ready!' : 'Getting ready…';
+    if (crowded()) return state;
     return [resultText(seat), `${rules.germs(seat.level)} ${words.germs}, ${speed.toLowerCase()}${seat.faster ? ', speeds up' : ''}`, challengeNames(seat) && `Challenge: ${challengeNames(seat)}`, state].filter(Boolean).join('\n\n');
   }
   if (seat.away) return 'Reconnecting…';
@@ -729,6 +737,9 @@ function draw() {
     if (button.textContent !== label) button.textContent = label;
     const count = el.querySelector('.germs b');
     if (count.textContent !== germs) count.textContent = germs;
+    // Fewest left comes first where a crowd is shown as a list. Out is last.
+    const standing = String(seat.status === 'out' ? 999 : Number(germs));
+    if (el.style.getPropertyValue('--standing') !== standing) el.style.setProperty('--standing', standing);
     // Points while playing, wins between rounds.
     const scoring = room.phase === 'playing' && seat.status !== 'waiting';
     const score = el.querySelector('.score');

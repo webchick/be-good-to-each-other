@@ -10,7 +10,8 @@ import { BURST, PIECES_PER_GUST, cell, germPoints } from './public/engine.js';
 import { CHALLENGES } from './public/challenges.js';
 import { openScores } from './scores.js';
 
-const MAX_SEATS = 4;
+const MAX_SEATS = 8;
+const MAX_SEATS_EACH = 4; // on one device: there are four sets of keys
 const MAX_ROOMS = 1000;
 const MAX_REMEMBERED = 20; // departed players per room
 const READY_MS = 30_000;
@@ -150,7 +151,7 @@ class Room {
   }
 
   addSeat(owner, prefs = {}, wins = 0) {
-    if (this.seats.length >= MAX_SEATS) return;
+    if (this.seats.length >= MAX_SEATS || this.seats.filter((s) => s.owner === owner).length >= MAX_SEATS_EACH) return;
     const id = this.nextSeat++;
     const seat = {
       id, owner, name: `Player ${id}`, level: this.rules.defaultLevel, speed: 1, faster: true, rain: true, challenges: [],
@@ -389,7 +390,7 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
     if (socket.room) return;
     let code = typeof message.room === 'string' ? message.room.toUpperCase() : null;
     let room = code && rooms.get(code);
-    const claimed = Array.isArray(message.seats) ? message.seats.slice(0, MAX_SEATS) : [];
+    const claimed = Array.isArray(message.seats) ? message.seats.slice(0, MAX_SEATS_EACH) : [];
     // The key is private to one browser tab, so only its owner can claim these seats and wins.
     if (typeof message.key === 'string' && message.key.length >= 16 && message.key.length <= 64) socket.key = message.key;
     socket.board = boardFor(message.board ?? message.family);
@@ -415,7 +416,7 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
       room = new Room(code, { rules, solo: message.solo === true, readyMs, decideMs, holdMs, record });
       rooms.set(code, room);
     }
-    if (room.seats.length >= MAX_SEATS) return socket.send(JSON.stringify({ t: 'error', message: `Room ${code} already has four players.` }));
+    if (room.seats.length >= MAX_SEATS) return socket.send(JSON.stringify({ t: 'error', message: `Room ${code} is full. Try another code, or start a new room.` }));
     socket.room = room;
     room.members.add(socket);
     socket.send(JSON.stringify({ t: 'welcome', you: socket.id, ...(restoring && { resumed: true }) }));

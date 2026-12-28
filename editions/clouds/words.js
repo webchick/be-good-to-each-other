@@ -2,7 +2,7 @@
 export default {
   title: 'Be Good to Each Other',
   themeColor: '#f6d9c6',
-  lede: 'Two to four players, one stormy sky each. First to clear the air wins.',
+  lede: 'Two to eight players, one stormy sky each. First to clear the air wins.',
   ruleMatch: 'Line up four or more clouds or kites of a color, across or down.',
   ruleFall: 'Pairs of kites part ways when they land. Falling kites can set off another clear.',
   ruleWin: "Clear every cloud first, or be the last one standing, to win. If kites block the top, you're out.",

@@ -34,6 +34,10 @@ server to check each game.
 | `editions/<name>/` | Everything that makes one version of the game look and play its own way. |
 | `test/` | `engine` and `server` for pills and rooms, `clouds` for storm clouds. |
 
+A room holds eight players, up to four of them on one device. With five or more, the page
+gets the `crowd` class: everyone else's board is drawn small, phones show a ranking until
+you're out, and pages send their boards half as often, since each goes to everybody.
+
 ## Editions
 
 The same game comes in two versions. A server runs one of them, chosen by the

@@ -69,14 +69,18 @@ test('serves the page but nothing outside it', async () => {
   assert.equal((await fetch(`http://localhost:${port}/server.js`)).status, 404);
 });
 
-test('an unknown code is refused; a fifth player is refused', async () => {
+test('an unknown code is refused; a ninth player is refused', async () => {
   const lost = await connect({ room: 'ZZZZ' });
   assert.match((await lost.until((m) => m.t === 'error')).message, /no room/);
   const host = await connect({ seats: [{}, {}, {}, {}] });
   const { code, seats } = await host.until(room());
   assert.equal(seats.length, 4);
-  const fifth = await connect({ room: code });
-  assert.match((await fifth.until((m) => m.t === 'error')).message, /four players/);
+  host.send({ t: 'add' }); // no keys left on that device
+  assert.equal((await host.until(room())).seats.length, 4);
+  const friends = await connect({ room: code, seats: [{}, {}, {}, {}] });
+  assert.equal((await friends.until(room())).seats.length, 8);
+  const ninth = await connect({ room: code });
+  assert.match((await ninth.until((m) => m.t === 'error')).message, /is full/);
 });
 
 test('one player cannot start alone; two ready players share a seed', async () => {
