@@ -1,0 +1,14 @@
+/* Colors for the guides. Light or dark follows the device. */
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#fbfcfd, #0e1620); --foreground: light-dark(#14243a, #eaf2f8);
+  --muted-foreground: light-dark(#52657a, #a5b8c9); --border: light-dark(#cfdae3, #33485c);
+  --secondary: light-dark(#edf2f6, #1b2938); --secondary-foreground: var(--foreground);
+  --primary: light-dark(#1769ab, #7cc0f5); --primary-foreground: light-dark(#fff, #0b1522); --ring: var(--primary);
+  --code-background: light-dark(#edf2f6, #17222f); --radius: 10px; --font-mono: ui-monospace, Menlo, Consolas, monospace;
+  background: var(--background); color: var(--foreground);
+  font: 16px/1.5 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; -webkit-text-size-adjust: 100%;
+}
+body { max-width: 780px; margin: 0 auto !important; padding: 28px 18px 48px; }
+.top { padding-bottom: 28px; }
+h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.15; text-wrap: balance; }

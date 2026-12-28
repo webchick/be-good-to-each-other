@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Under the hood: Be Good to Each Other</title>
+{{base}}
+<style>
+*{box-sizing:border-box}
+body{margin:0;line-height:1.5}
+section{padding-bottom:36px}
+section+section{border-top:1px solid var(--border);padding-top:26px}
+h2{font-size:1.3rem;line-height:1.25;margin:0 0 6px;text-wrap:balance}
+h3{font-size:1rem;margin:22px 0 4px}
+p{margin:0 0 14px;max-width:66ch}
+.soft{color:var(--muted-foreground);font-size:.9rem}
+code,pre,.mono{font-family:var(--font-mono);font-size:.82rem}
+pre{margin:0 0 6px;padding:14px 16px;overflow-x:auto;line-height:1.55;background:var(--code-background);border-radius:var(--radius);tab-size:2}
+pre i{font-style:normal;color:var(--muted-foreground)}
+.src{margin:0 0 18px;font-size:.85rem}
+a{color:inherit;text-underline-offset:3px}
+button,select,input{font:inherit;color:inherit}
+button{padding:6px 13px;min-height:38px;border:1px solid var(--border);border-radius:var(--radius);background:var(--secondary);color:var(--secondary-foreground);cursor:pointer}
+button.go{background:var(--primary);color:var(--primary-foreground);border-color:transparent;font-weight:600}
+button[aria-pressed=true],button[aria-current=step]{border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.boardbox{background:#14243a;border:3px solid var(--border);border-radius:12px;overflow:hidden;aspect-ratio:1/2}
+canvas{display:block}.boardbox canvas{width:100%;height:100%}
+.loop{display:grid;grid-template-columns:minmax(0,1fr) 120px 120px;gap:18px;margin-bottom:18px}
+.cap{font-weight:600;font-size:.9rem;margin-top:6px;line-height:1.3}.cap span{display:block;font-weight:400;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+#lanes{width:100%;height:92px;margin:4px 0 8px}
+input[type=range]{display:block;width:100%;margin:6px 0;accent-color:var(--primary)}
+.edit{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;align-items:start}
+#pack{word-break:break-all;line-height:1.5;margin:0 0 14px}#pack b{background:var(--primary);color:var(--primary-foreground)}
+.brush{padding:3px;width:44px;height:44px}.brush canvas{width:36px;height:36px}
+.say{min-height:3.1em}
+.art{display:flex;flex-wrap:wrap;gap:14px;align-items:end;min-height:126px;margin-bottom:6px;padding:14px;background:#14243a;border-radius:var(--radius)}
+table{width:100%;border-collapse:collapse;font-size:.92rem}td,th{text-align:left;vertical-align:top;padding:7px 12px 7px 0;border-top:1px solid var(--border)}th{font-weight:600}
+.tbl{overflow-x:auto}
+.steps{display:grid;grid-template-columns:210px minmax(0,1fr);gap:20px}
+.steps nav{display:grid;gap:6px;align-content:start}.steps nav button{text-align:left}.steps>*,.multi>*,.edit>*{min-width:0}
+#wire{width:100%;border-collapse:separate;border-spacing:0;margin-bottom:14px}
+.lane{display:grid;grid-template-columns:1fr 1fr;width:100%;padding:0;min-height:30px;background:none;border-color:transparent;position:relative;font-family:var(--font-mono);font-size:.8rem}
+.who{display:flex;justify-content:space-between;font-weight:600;padding:0 2px 6px}
+.lane span{display:block;text-align:center;padding:4px 0;border-bottom:2px solid transparent;position:relative}
+.lane .on{border-bottom-color:var(--primary)}
+.multi{display:grid;grid-template-columns:270px minmax(0,1fr);gap:24px;align-items:start}
+#json{white-space:pre-wrap;word-break:break-word;max-height:330px;overflow:auto}
+[hidden]{display:none!important}
+@media(max-width:600px){.loop{grid-template-columns:1fr 1fr}.loop>:first-child{grid-column:1/-1}.edit{grid-template-columns:130px minmax(0,1fr);gap:14px}.edit .wide{grid-column:1/-1}.steps,.multi{grid-template-columns:minmax(0,1fr)}button{min-height:42px}.multi>:first-child{order:2}.lane{min-height:34px}}
+</style></head><body>
+<header class="top"><h1>Under the hood</h1><p>How <a href="https://github.com/webchick/be-good-to-each-other">Be Good to Each Other</a> works, with the real code and the real engine to poke at.</p></header>
+
+<section>
+<h2>The game loop: drawing and playing run on separate clocks</h2>
+<p>The browser calls <code>frame()</code> every time the screen refreshes, which might be 60 or 120 times a second. The game itself must always run at 60 ticks a second, or people with fancy monitors would get faster germs. So each frame asks "how much time do I owe the game?" and pays it off in fixed ticks.</p>
+<div class="loop">
+ <div>
+  <div class="row" id="hz"></div>
+  <canvas id="lanes" role="img" aria-label="Two moving rows of marks: screen refreshes above, game ticks below"></canvas>
+  <p class="say" id="loopSay" role="status"></p>
+ </div>
+ <div><div class="boardbox"><canvas id="good"></canvas></div><div class="cap">Our way<span id="goodN"></span></div></div>
+ <div><div class="boardbox"><canvas id="naive"></canvas></div><div class="cap">One tick per refresh<span id="naiveN"></span></div></div>
+</div>
+{{code:public/client.js|let last|15}}
+<p><code>owed</code> is that debt in milliseconds, and <code>STEP</code> is one tick, about 16.7 ms. The 2,000 cap stops a sleeping laptop from waking up and playing ten minutes in one go. Browsers barely run hidden tabs, so a separate timer keeps the game ticking there.</p>
+<h3>What one tick does</h3>
+<p><code>Bottle.step()</code> is a small state machine. While a capsule is falling, it counts ticks until gravity says "down one row". Holding a key repeats after 11 ticks, then every 4, the way the old console did it.</p>
+{{code:public/engine.js|step()|12}}
+<label><b>Speed-up:</b> after <output id="capsOut"></output> capsules<input type="range" id="caps" min="0" max="500" step="10" value="0"></label>
+<p id="gravSay" class="say" role="status"></p>
+</section>
+
+<section>
+<h2>The playfield is 128 numbers</h2>
+<p>The board is one flat list, 8 across and 16 down. Each number says what's in that cell. Pick something and tap the board, then run the engine's real functions on your mess.</p>
+<div class="edit">
+ <div><div class="boardbox" id="editBox" tabindex="0" role="group" aria-label="Board editor. Arrow keys choose a cell, space paints it."><canvas id="edit" style="cursor:crosshair;touch-action:manipulation"></canvas></div></div>
+ <div>
+  <div class="row" id="brushes"></div>
+  <p class="say mono" id="cellSay" role="status"></p>
+ </div>
+ <div class="wide" style="grid-column:1/-1">
+  <div class="row"><button id="bRuns">findRuns()</button><button id="bDrop">dropOnce()</button><button class="go" id="bRun">Let it play out</button><button id="bReset">Reset</button></div>
+  <p class="say" id="editSay" role="status"></p>
+  <p class="soft" style="margin-bottom:4px">The same board as text, which is what gets sent to other players:</p>
+  <p class="mono" id="pack"></p>
+ </div>
+</div>
+{{code:public/engine.js|// A cell|5}}
+<h3>Three things worth knowing</h3>
+<p><b>The falling capsule isn't in the list.</b> It's kept separately as a position and a rotation, and <code>lock()</code> writes it into the board when it lands. That makes moving it cheap: try the new spot, and keep it if it fits.</p>
+<p><b>Nothing on screen is "moved".</b> Every frame wipes the canvas and repaints all of it from the numbers. There's no picture to get out of step with the game.</p>
+<p><b>Friends' boards use the same drawing function.</b> Yours reads from your own game, and theirs reads from the last snapshot that arrived.</p>
+{{code:public/render.js|export function drawBottle|13}}
+</section>
+
+<section>
+<h2>Where are the assets? There aren't any</h2>
+<p>No image files, no sprite sheets, no sound files. Germs are shapes drawn with code, so they're sharp at any size.</p>
+<label>Size: <output id="sizeOut"></output><input type="range" id="size" min="12" max="96" value="56"></label>
+<div class="art" id="art"></div>
+<p class="soft">The blinking and swaying come from the clock: each germ works out its pose from the time and its position.</p>
+<h3>Sounds are a few numbers each</h3>
+<div class="row" id="sfx"></div>
+<p class="soft">Heads up: these make noise.</p>
+{{code:public/client.js|const sounds|10}}
+<p>Each <code>tone()</code> slides from one pitch to another while fading out. A burst starts higher the longer your chain is.</p>
+<div class="tbl"><table><thead><tr><th>What</th><th>Where it lives</th></tr></thead><tbody>
+<tr><td>Germs, capsules, bursts</td><td>{{ref:editions/pills/look.js|function germ|germ()}}, {{ref:editions/pills/look.js|function half|half()}} and {{ref:editions/pills/look.js|function burst|burst()}}</td></tr>
+<tr><td>Rain streaks, wind, falling confetti</td><td>{{ref:public/render.js|export function drawBottle|drawBottle()}}, {{ref:public/render.js|function drawGust|drawGust()}} and {{ref:public/render.js|export function drawParty|drawParty()}}</td></tr>
+<tr><td>Cloud, umbrella, wind, sun and moon icons</td><td>{{ref:public/index.html|<symbol id="cloud|SVG shapes inside index.html}}</td></tr>
+<tr><td>Sounds</td><td>{{ref:public/client.js|function tone|tone()}} and {{ref:public/client.js|const sounds|the list of sounds}}</td></tr>
+<tr><td>The browser tab icon</td><td><code>editions/pills/icon.svg</code>, the one actual picture</td></tr>
+</tbody></table></div>
+<p style="margin-top:14px">Storm clouds is the same game with a different <code>look.js</code>, which is why a new edition doesn't need an artist's folder.</p>
+</section>
+
+<section>
+<h2>Follow a score to the high score board</h2>
+<p>One germ's journey, from pop to podium.</p>
+<template data-step="A germ pops"><p>The engine adds points the moment a run is found. <code>popped</code> counts germs in this one move, so each extra one doubles. It goes back to 0 when the turn ends.</p>{{code:public/engine.js|resolve|11}}</template>
+<template data-step="The total rides along"><p>There's no "I scored" message. Your running total is just one field in the board snapshot you already send.</p>{{code:public/engine.js|snapshot|13}}</template>
+<template data-step="The server keeps the latest"><p>For every snapshot, the server checks its shape, then notes your germs and score. By the end of the round it already knows your total.</p>{{code:server.js|} else if (message.t === 'board|7}}</template>
+<template data-step="Your round ends"><p>Your page says "end", with no score in it. The server uses the last total it noted, and calls <code>record()</code>.</p>{{code:server.js|end(seat|11}}</template>
+<template data-step="Is it possible?"><p>It skips scores from players without a board key, zeros, rounds that were too short, and totals that can't come from that many germs.</p>{{code:server.js|export function|5}}</template>
+<template data-step="Save it"><p>One row in Postgres. The random id means that if the connection drops and it tries again, you can't be saved twice.</p>{{code:scores.js|async function|6}}</template>
+<template data-step="Where did you land?"><p>Your rank is one more than the number of better scores. Ties go to whoever got there first. The answer returns to your page as a <code>scored</code> message, which shows "New family high score!"</p>{{code:scores.js|`SELECT|5}}</template>
+<div class="steps"><nav id="scoreNav" aria-label="Steps"></nav><div id="scorePane"></div></div>
+</section>
+
+<section style="padding-bottom:8px">
+<h2>Multiplayer: every message in a real round</h2>
+<p>I recorded this from the real server: Ada and Cy join, play a very short scripted round, and Ada wins. Each connection is a WebSocket, a phone line that stays open so either end can talk at any time. Step through it.</p>
+<div class="row"><button class="go" id="wNext">Next message</button><button id="wBack">Back</button><span class="soft" id="wPos"></span></div>
+<div class="multi">
+ <div><div class="who"><span>Ada</span><span>Server</span><span>Cy</span></div><div id="wire"></div></div>
+ <div><p id="wSay" role="status" style="min-height:6em"></p><p class="src" id="wSrc"></p><pre id="json" tabindex="0" aria-label="The message"></pre><p class="soft" id="wBytes"></p></div>
+</div>
+<h3>Why not have the server run the games?</h3>
+<p>Then every key press would travel to the server and back before your capsule moved. Here it moves instantly, and the server only handles what players share: who's in the room, who gets rained on and who won. The cost is trust, which is why the score check above exists.</p>
+<h3>What keeps the traffic small</h3>
+<p>A page sends its board at most 20 times a second (10 in rooms of five or more), and skips it when nothing changed.</p>
+{{code:public/client.js|function share|10}}
+</section>
+
+<script>
+(()=>{
+/*ENGINE*/
+const LOG=/*LOG*/;const REPO='/*REPO*/';
+const $=id=>document.getElementById(id);const engine=createEngine(rules),{Bottle}=engine;const calm=matchMedia('(prefers-reduced-motion: reduce)');
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
+const link=(file,line,name)=>{const a=el('a',name??`${file}:${line}`);a.href=`${REPO}${file}#L${line}`;a.target='_blank';a.rel='noopener';return a;};
+
+/* loop */
+const rates=[['30 Hz',30],['60 Hz',60],['120 Hz',120],['Hidden tab',1]];let hz=60,A,B,debt,sinceFrame,ticks,frames,marks=[],nCount,t0;
+function restart(){const o={seed:77,level:3,speed:1};A=new Bottle(o);B=new Bottle(o);debt=0;sinceFrame=0;ticks=frames=nCount=0;marks=[];t0=performance.now();}
+for(const [name,v] of rates){const b=el('button',name);b.setAttribute('aria-pressed',v===hz);b.onclick=()=>{hz=v;for(const x of $('hz').children)x.setAttribute('aria-pressed',x===b);restart();loopText();};$('hz').append(b);}
+function loopText(){$('loopSay').textContent={30:'Slow screen: each refresh pays off 2 ticks. The one-per-refresh game runs at half speed.',60:'The screen and the game happen to match, so both boards agree. This is where the bug would hide.',120:'Fast screen: every other refresh pays off a tick. The one-per-refresh game runs twice as fast.',1:'A refresh only comes once a second, so it pays off about 60 ticks at once. The capsule jumps, but it\'s where it should be.'}[hz];}
+function virtualFrame(ms,now){frames++;marks.push({at:now,k:0});debt+=Math.min(ms,2000);let n=0;for(;debt>=1000/60-1e-6;debt-=1000/60){A.step();ticks++;n++;}for(let i=0;i<n;i++)marks.push({at:now-(n-1-i)*Math.min(1000/60,ms/n),k:1});B.step();nCount++;if(A.over||B.over)restart();}
+function drawLanes(now){const c=$('lanes'),r=devicePixelRatio||1,w=c.clientWidth*r,h=c.clientHeight*r;if(!w)return;if(c.width!==w|0||c.height!==h|0){c.width=w;c.height=h;}const g=c.getContext('2d'),cs=getComputedStyle(document.documentElement);g.clearRect(0,0,w,h);const span=hz===1?3000:600;marks=marks.filter(m=>now-m.at<span+100);g.font=`${12*r}px ${getComputedStyle(document.body).fontFamily}`;g.fillStyle=cs.getPropertyValue('--muted-foreground');g.fillText('Screen refreshes',0,12*r);g.fillText('Game ticks',0,58*r);for(const m of marks){const x=w-(now-m.at)/span*w;g.fillStyle=cs.getPropertyValue(m.k?'--primary':'--foreground');g.fillRect(x,(m.k?64:18)*r,2*r,22*r);}}
+function gravityText(){const n=Number($('caps').value),t=s=>rules.gravity(s,Math.min(49,Math.floor(n/10)));$('capsOut').textContent=n;$('gravSay').textContent=`Medium drops a row every ${t(1)} ticks, or ${(60/t(1)).toFixed(1)} rows a second. Slow is at ${(60/t(0)).toFixed(1)} and fast is at ${(60/t(2)).toFixed(1)}.`;}
+$('caps').oninput=gravityText;
+
+/* editor */
+const KIND=['germ','single half','left half','right half','bottom half','top half','bursting'],COLOR=['yellow','red','blue'];
+let board,cur,brush=cell(GERM,1),runs=[],player=null;
+function resetBoard(){board=new Array(128).fill(0);const p=(x,y,c)=>{board[y*8+x]=c;};for(const x of [1,2,3])p(x,13,cell(GERM,1));p(4,8,cell(SINGLE,1));p(4,14,cell(GERM,0));p(1,15,cell(GERM,2));p(6,15,cell(GERM,2));p(5,6,cell(LEFT,2));p(6,6,cell(RIGHT,0));cur=8*8+4;runs=[];player=null;$('editSay').textContent='There\'s a red half floating above a gap in a row of red germs. You know what to do.';showCell();}
+function showCell(){const c=board[cur],x=cur%8,y=cur>>3;$('cellSay').textContent=`cell ${cur} = row ${y} × 8 + column ${x}. `+(c?`Value ${c} = 1 + ${kindOf(c)} × 3 + ${colorOf(c)}: ${COLOR[colorOf(c)]} ${KIND[kindOf(c)]}.`:'Value 0: empty.');const text=board.map(v=>String.fromCharCode(48+v)).join('');const b=el('b',text[cur]);$('pack').replaceChildren(text.slice(0,cur),b,text.slice(cur+1));}
+function paint(){if(player)return;const c=board[cur],mate={[LEFT]:1,[RIGHT]:-1,[TOP]:8,[BOTTOM]:-8}[c?kindOf(c):-1];if(mate)board[cur+mate]=cell(SINGLE,colorOf(board[cur+mate]));board[cur]=brush;runs=[];showCell();}
+$('edit').addEventListener('pointerdown',e=>{const r=$('edit').getBoundingClientRect();cur=Math.min(15,Math.max(0,Math.floor((e.clientY-r.top)/r.height*16)))*8+Math.min(7,Math.max(0,Math.floor((e.clientX-r.left)/r.width*8)));paint();});
+$('editBox').addEventListener('keydown',e=>{const d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-8,ArrowDown:8}[e.key];if(d){e.preventDefault();const n=cur+d;if(n>=0&&n<128&&!(Math.abs(d)===1&&(n>>3)!==(cur>>3))){cur=n;showCell();}}else if(e.key===' '){e.preventDefault();paint();}});
+const icon=(c,size)=>{const k=el('canvas');k.width=k.height=size*2;if(c)drawCell(k.getContext('2d'),c,0,0,size*2,0);return k;};
+[...[0,1,2].map(c=>cell(GERM,c)),...[0,1,2].map(c=>cell(SINGLE,c)),0].forEach(c=>{const b=el('button',undefined,'brush');b.setAttribute('aria-label',c?`${COLOR[colorOf(c)]} ${KIND[kindOf(c)]}`:'Eraser');b.setAttribute('aria-pressed',c===brush);if(c)b.append(icon(c,36));else b.textContent='✕';b.onclick=()=>{brush=c;for(const x of $('brushes').children)x.setAttribute('aria-pressed',x===b);};$('brushes').append(b);});
+$('bRuns').onclick=()=>{if(player)return;runs=engine.findRuns(board);$('editSay').textContent=runs.length?`Found ${runs.length}: `+runs.map(r=>`${COLOR[r.color]} at cells ${r.cells.join(', ')}`).join('; ')+'.':'No runs. It scans every row and column for four or more of one color.';};
+$('bDrop').onclick=()=>{if(player)return;runs=[];const m=engine.dropOnce(board);$('editSay').textContent=m?'Everything loose fell exactly one row. Call it again until nothing moves.':'Nothing moved: it returned false, which is how the engine knows things have settled.';showCell();};
+$('bRun').onclick=()=>{if(player)return;runs=[];player=new Bottle({seed:1,level:0,faster:false});Object.assign(player,{board:board.slice(),germs:999,piece:null,phase:'settle',timer:0,score:0,combo:[],popped:0,lines:0});player.emit=(e,d)=>{if(e==='burst')player.lines=d;};$('editSay').textContent='Settle, look for runs, burst, repeat…';};
+$('bReset').onclick=resetBoard;
+function stepEditor(){if(!player)return;player.step();if(player.phase==='fall'||player.over){const {lines,score}=player;player=null;$('editSay').textContent=lines?`Done: ${lines} ${lines===1?'line':'lines'} and ${score.toLocaleString()} points on medium.${lines>1?' Two or more is a combo, so it would rain on someone.':''}`:'Settled, with nothing to burst.';}else board=player.board.slice();showCell();}
+function drawEditor(time){drawBottle($('edit'),{board:board.map(c=>String.fromCharCode(48+c)).join(''),piece:null},{time});const c=$('edit'),g=c.getContext('2d'),s=c.width/8;g.lineWidth=s*.08;g.strokeStyle='#fff';for(const i of new Set(runs.flatMap(r=>r.cells)))g.strokeRect((i%8)*s+s*.05,(i>>3)*s+s*.05,s*.9,s*.9);g.setLineDash([s*.15,s*.1]);g.strokeStyle='rgba(255,255,255,.7)';g.strokeRect((cur%8)*s+s*.05,(cur>>3)*s+s*.05,s*.9,s*.9);g.setLineDash([]);}
+
+/* art and sound */
+const pieces=[[cell(GERM,0)],[cell(GERM,1)],[cell(GERM,2)],[cell(LEFT,1),cell(RIGHT,2)],[cell(SINGLE,0)],[cell(BURST,1)]].map(cs=>{const c=el('canvas');$('art').append(c);return {c,cs};});
+function drawArt(time){const s=Number($('size').value),r=devicePixelRatio||1;$('sizeOut').textContent=`${s} pixels`;for(const {c,cs} of pieces){const w=s*cs.length;if(c.width!==Math.round(w*r)||c.height!==Math.round(s*r)){c.width=Math.round(w*r);c.height=Math.round(s*r);c.style.width=w+'px';c.style.height=s+'px';}const g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);cs.forEach((k,i)=>drawCell(g,k,i*s*r,0,s*r,time));}}
+let audio;const soundOn=true;
+/*SOUND*/
+for(const [name,key,arg] of [['Land','lock'],['Burst','burst',1],['Chain of 4','burst',4],['Rain','rain'],['Wind','gust'],['Speeding up','faster'],['All clear','cleared'],['Out','out']]){const b=el('button',name);b.onclick=async()=>{audio??=new AudioContext();await audio.resume();sounds[key](arg);};$('sfx').append(b);}
+
+/* score */
+const SCORE=[...document.querySelectorAll('template[data-step]')];
+SCORE.forEach((s,i)=>{const b=el('button',`${i+1}. ${s.dataset.step}`);b.onclick=()=>showScore(i);$('scoreNav').append(b);});
+function showScore(i){const s=SCORE[i];[...$('scoreNav').children].forEach((b,j)=>j===i?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current'));$('scorePane').replaceChildren(s.content.cloneNode(true));}
+
+/* wire */
+const NOTES=[
+  ["Ada opens a room. There's no code in the message, so the server makes one up. The key says which high score board counts.", "server.js", {{line:server.js|function join}}, "join()"],
+  ["You're connection number 1. Pages use this to tell which seats are theirs.", "public/client.js", {{line:public/client.js|function receive}}, "receive()"],
+  ["The whole room, every time anything changes. Sending everything beats sending changes: a page that missed something is right again at the next one.", "public/client.js", {{line:public/client.js|function updateRoom}}, "updateRoom()"],
+  ["Cy joins with Ada's code. No board key, so Cy's score won't be saved.", "server.js", {{line:server.js|function join}}, "join()"],
+  ["Cy is connection number 2.", "public/client.js", {{line:public/client.js|function receive}}, "receive()"],
+  ["Now there are two seats, and both pages get the same picture.", "public/client.js", {{line:public/client.js|function updateRoom}}, "updateRoom()"],
+  ["Ada presses \"I'm ready\". Name, level, speed and rain all use this same message.", "server.js", {{line:server.js|function handle}}, "handle()"],
+  ["Ada shows as ready. startsIn stays empty because it takes two ready players to start the 30-second clock.", "public/client.js", {{line:public/client.js|function updateRoom}}, "updateRoom()"],
+  ["Cy is ready too, so that's everyone.", "server.js", {{line:server.js|function handle}}, "handle()"],
+  ["The phase flips to playing. Fun find from this recording: this one goes out twice, once from starting the round and once from handling \"set\". It's harmless, just a bit chatty.", "public/client.js", {{line:public/client.js|function updateRoom}}, "updateRoom()"],
+  ["One number starts the round. Both pages build the same pieces from it, count down from 3, and play.", "public/client.js", {{line:public/client.js|function startRound}}, "startRound()"],
+  ["Ada's board. The long string is the 128 cells, piece is the falling capsule, and next is what's coming. This is most of the traffic.", "server.js", {{line:server.js|function handle}}, "handle()"],
+  ["The server checks it and passes it on to everyone but Ada.", "public/client.js", {{line:public/client.js|function receive}}, "receive()"],
+  ["Ada cleared two lines, red and blue. The page doesn't choose a victim, it just reports.", "server.js", {{line:server.js|rain(from}}, "rain()"],
+  ["The server picked Cy, the only other player. Everyone hears about it, but only Cy's page adds the rain, once Cy's turn is over.", "public/client.js", {{line:public/client.js|function receive}}, "receive()"],
+  ["Ada's final board: 0 germs left, 1,600 points.", "server.js", {{line:server.js|function handle}}, "handle()"],
+  ["Passed on to Cy.", "public/client.js", {{line:public/client.js|function receive}}, "receive()"],
+  ["Ada's page says it's done. Notice there's no score in here.", "server.js", {{line:server.js|end(seat}}, "end()"],
+  ["Ada has won, but the phase is still playing because Cy is still going.", "public/client.js", {{line:public/client.js|function updateRoom}}, "updateRoom()"],
+  ["Ada's score reached the board, in first place. Only Ada is told.", "public/client.js", {{line:public/client.js|function showRank}}, "showRank()"],
+  ["Cy is out.", "server.js", {{line:server.js|end(seat}}, "end()"],
+  ["Nobody's left playing, so the room is back to the lobby. Both pages see the phase change and show the results.", "public/client.js", {{line:public/client.js|function updateResults}}, "updateResults()"],
+];
+let at=0;LOG.forEach((m,i)=>{const b=el('button',undefined,'lane');const left=m.from==='Ada'||m.to.includes('Ada'),right=m.from==='Cy'||m.to.includes('Cy');const L=el('span',left?(m.from==='Ada'?`${m.m.t} →`:`← ${m.m.t}`):'\u00a0'),R=el('span',right?(m.from==='Cy'?`← ${m.m.t}`:`${m.m.t} →`):'\u00a0');if(left)L.className='on '+(m.from==='Ada'?'r':'l');if(right)R.className='on '+(m.from==='Cy'?'l':'r');b.append(L,R);b.setAttribute('aria-label',`${m.from} to ${m.to.join(' and ')}: ${m.m.t}`);b.onclick=()=>show(i);$('wire').append(b);});
+function show(i){at=i;const m=LOG[i],[say,file,line,fn]=NOTES[i];[...$('wire').children].forEach((b,j)=>{j===i?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current');b.style.opacity=j>i?.45:1;});$('wSay').textContent=say;$('wSrc').replaceChildren('Handled by ',link(file,line,fn));$('json').textContent=JSON.stringify(m.m,null,1).replace(/\[\n\s+(-?\d+(?:,\n\s+-?\d+)*)\n\s*\]/g,(_,x)=>'['+x.replace(/\n\s+/g,' ')+']');$('wBytes').textContent=`${m.from} → ${m.to.join(' and ')}, ${m.bytes} bytes`;$('wPos').textContent=`${i+1} of ${LOG.length}`;$('wBack').disabled=!i;$('wNext').disabled=i===LOG.length-1;}
+$('wNext').onclick=()=>show(at+1);$('wBack').onclick=()=>show(at-1);
+
+let last=performance.now(),acc=0;
+function frame(){const now=performance.now(),dt=Math.min(now-last,200);last=now;acc+=dt;sinceFrame+=dt;for(;sinceFrame>=1000/hz;sinceFrame-=1000/hz)virtualFrame(1000/hz,now-sinceFrame);for(;acc>=1000/60;acc-=1000/60)stepEditor();
+ const time=calm.matches?0:now;drawLanes(now);drawBottle($('good'),A.snapshot(),{time:0});drawBottle($('naive'),B.snapshot(),{time:0});$('goodN').textContent=`${ticks} ticks`;$('naiveN').textContent=`${nCount} ticks`;drawEditor(time);drawArt(time);requestAnimationFrame(frame);}
+restart();loopText();gravityText();resetBoard();showScore(0);show(0);frame();
+})();
+</script></body></html>

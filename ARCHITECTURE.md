@@ -34,6 +34,9 @@ would need the server to check each game.
 | `editions/<name>/` | Everything that makes one version of the game look and play its own way. |
 | `test/` | `engine` and `server` for pills and rooms, `clouds` for storm clouds, `scores` for the boards. |
 
+`docs/` has an interactive guide. After changing code it shows, commit, then run
+`node docs/build.js` to refresh it.
+
 A room holds eight players, up to four of them on one device. With five or more, the page
 gets the `crowd` class: everyone else's board is drawn small, phones show a ranking until
 you're out, and pages send their boards half as often, since each goes to everybody.

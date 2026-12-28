@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Under the hood: Be Good to Each Other</title>
+<style>
+/* Colors for the guides. Light or dark follows the device. */
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#fbfcfd, #0e1620); --foreground: light-dark(#14243a, #eaf2f8);
+  --muted-foreground: light-dark(#52657a, #a5b8c9); --border: light-dark(#cfdae3, #33485c);
+  --secondary: light-dark(#edf2f6, #1b2938); --secondary-foreground: var(--foreground);
+  --primary: light-dark(#1769ab, #7cc0f5); --primary-foreground: light-dark(#fff, #0b1522); --ring: var(--primary);
+  --code-background: light-dark(#edf2f6, #17222f); --radius: 10px; --font-mono: ui-monospace, Menlo, Consolas, monospace;
+  background: var(--background); color: var(--foreground);
+  font: 16px/1.5 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; -webkit-text-size-adjust: 100%;
+}
+body { max-width: 780px; margin: 0 auto !important; padding: 28px 18px 48px; }
+.top { padding-bottom: 28px; }
+h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.15; text-wrap: balance; }
+</style>
+<style>
+*{box-sizing:border-box}
+body{margin:0;line-height:1.5}
+section{padding-bottom:36px}
+section+section{border-top:1px solid var(--border);padding-top:26px}
+h2{font-size:1.3rem;line-height:1.25;margin:0 0 6px;text-wrap:balance}
+h3{font-size:1rem;margin:22px 0 4px}
+p{margin:0 0 14px;max-width:66ch}
+.soft{color:var(--muted-foreground);font-size:.9rem}
+code,pre,.mono{font-family:var(--font-mono);font-size:.82rem}
+pre{margin:0 0 6px;padding:14px 16px;overflow-x:auto;line-height:1.55;background:var(--code-background);border-radius:var(--radius);tab-size:2}
+pre i{font-style:normal;color:var(--muted-foreground)}
+.src{margin:0 0 18px;font-size:.85rem}
+a{color:inherit;text-underline-offset:3px}
+button,select,input{font:inherit;color:inherit}
+button{padding:6px 13px;min-height:38px;border:1px solid var(--border);border-radius:var(--radius);background:var(--secondary);color:var(--secondary-foreground);cursor:pointer}
+button.go{background:var(--primary);color:var(--primary-foreground);border-color:transparent;font-weight:600}
+button[aria-pressed=true],button[aria-current=step]{border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.boardbox{background:#14243a;border:3px solid var(--border);border-radius:12px;overflow:hidden;aspect-ratio:1/2}
+canvas{display:block}.boardbox canvas{width:100%;height:100%}
+.loop{display:grid;grid-template-columns:minmax(0,1fr) 120px 120px;gap:18px;margin-bottom:18px}
+.cap{font-weight:600;font-size:.9rem;margin-top:6px;line-height:1.3}.cap span{display:block;font-weight:400;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+#lanes{width:100%;height:92px;margin:4px 0 8px}
+input[type=range]{display:block;width:100%;margin:6px 0;accent-color:var(--primary)}
+.edit{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;align-items:start}
+#pack{word-break:break-all;line-height:1.5;margin:0 0 14px}#pack b{background:var(--primary);color:var(--primary-foreground)}
+.brush{padding:3px;width:44px;height:44px}.brush canvas{width:36px;height:36px}
+.say{min-height:3.1em}
+.art{display:flex;flex-wrap:wrap;gap:14px;align-items:end;min-height:126px;margin-bottom:6px;padding:14px;background:#14243a;border-radius:var(--radius)}
+table{width:100%;border-collapse:collapse;font-size:.92rem}td,th{text-align:left;vertical-align:top;padding:7px 12px 7px 0;border-top:1px solid var(--border)}th{font-weight:600}
+.tbl{overflow-x:auto}
+.steps{display:grid;grid-template-columns:210px minmax(0,1fr);gap:20px}
+.steps nav{display:grid;gap:6px;align-content:start}.steps nav button{text-align:left}.steps>*,.multi>*,.edit>*{min-width:0}
+#wire{width:100%;border-collapse:separate;border-spacing:0;margin-bottom:14px}
+.lane{display:grid;grid-template-columns:1fr 1fr;width:100%;padding:0;min-height:30px;background:none;border-color:transparent;position:relative;font-family:var(--font-mono);font-size:.8rem}
+.who{display:flex;justify-content:space-between;font-weight:600;padding:0 2px 6px}
+.lane span{display:block;text-align:center;padding:4px 0;border-bottom:2px solid transparent;position:relative}
+.lane .on{border-bottom-color:var(--primary)}
+.multi{display:grid;grid-template-columns:270px minmax(0,1fr);gap:24px;align-items:start}
+#json{white-space:pre-wrap;word-break:break-word;max-height:330px;overflow:auto}
+[hidden]{display:none!important}
+@media(max-width:600px){.loop{grid-template-columns:1fr 1fr}.loop>:first-child{grid-column:1/-1}.edit{grid-template-columns:130px minmax(0,1fr);gap:14px}.edit .wide{grid-column:1/-1}.steps,.multi{grid-template-columns:minmax(0,1fr)}button{min-height:42px}.multi>:first-child{order:2}.lane{min-height:34px}}
+</style></head><body>
+<header class="top"><h1>Under the hood</h1><p>How <a href="https://github.com/webchick/be-good-to-each-other">Be Good to Each Other</a> works, with the real code and the real engine to poke at.</p></header>
+
+<section>
+<h2>The game loop: drawing and playing run on separate clocks</h2>
+<p>The browser calls <code>frame()</code> every time the screen refreshes, which might be 60 or 120 times a second. The game itself must always run at 60 ticks a second, or people with fancy monitors would get faster germs. So each frame asks "how much time do I owe the game?" and pays it off in fixed ticks.</p>
+<div class="loop">
+ <div>
+  <div class="row" id="hz"></div>
+  <canvas id="lanes" role="img" aria-label="Two moving rows of marks: screen refreshes above, game ticks below"></canvas>
+  <p class="say" id="loopSay" role="status"></p>
+ </div>
+ <div><div class="boardbox"><canvas id="good"></canvas></div><div class="cap">Our way<span id="goodN"></span></div></div>
+ <div><div class="boardbox"><canvas id="naive"></canvas></div><div class="cap">One tick per refresh<span id="naiveN"></span></div></div>
+</div>
+<pre tabindex="0"><code>let last = performance.now(), owed = 0;
+function advance() {
+  const now = performance.now();
+ <i> // Hidden tabs only tick about once a second; catch up rather than pause.</i>
+  owed += Math.min(now - last, 2000);
+  last = now;
+  if (!running(now)) { owed = 0; pollGamepads(); }
+  else {
+    pollGamepads();
+    const live = mySeats().filter((s) =&gt; s.status === 'playing' &amp;&amp; games.has(s.id)).map((s) =&gt; games.get(s.id));
+    for (; owed &gt;= STEP; owed -= STEP) for (const bottle of live) bottle.step();
+  }
+  for (const [id, bottle] of games) if (!bottle.over) share(id, bottle);
+}
+</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/client.js#L705" target="_blank" rel="noopener">public/client.js, line 705</a></p>
+<p><code>owed</code> is that debt in milliseconds, and <code>STEP</code> is one tick, about 16.7 ms. The 2,000 cap stops a sleeping laptop from waking up and playing ten minutes in one go. Browsers barely run hidden tabs, so a separate timer keeps the game ticking there.</p>
+<h3>What one tick does</h3>
+<p><code>Bottle.step()</code> is a small state machine. While a capsule is falling, it counts ticks until gravity says "down one row". Holding a key repeats after 11 ticks, then every 4, the way the old console did it.</p>
+<pre tabindex="0"><code>step() {
+  if (this.over) return;
+  if (this.phase === 'fall') {
+    if (this.dir &amp;&amp; --this.repeat &lt;= 0) {
+      this.move(this.dir, 0);
+      this.repeat = REPEAT_RATE;
+    }
+    if (++this.timer &gt;= (this.held.down ? Math.min(SOFT_DROP, this.gravity()) : this.gravity())) {
+      this.timer = 0;
+      if (!this.move(0, 1)) this.lock();
+    }
+  } else if (this.phase === 'burst') {</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/engine.js#L276" target="_blank" rel="noopener">public/engine.js, line 276</a></p>
+<label><b>Speed-up:</b> after <output id="capsOut"></output> capsules<input type="range" id="caps" min="0" max="500" step="10" value="0"></label>
+<p id="gravSay" class="say" role="status"></p>
+</section>
+
+<section>
+<h2>The playfield is 128 numbers</h2>
+<p>The board is one flat list, 8 across and 16 down. Each number says what's in that cell. Pick something and tap the board, then run the engine's real functions on your mess.</p>
+<div class="edit">
+ <div><div class="boardbox" id="editBox" tabindex="0" role="group" aria-label="Board editor. Arrow keys choose a cell, space paints it."><canvas id="edit" style="cursor:crosshair;touch-action:manipulation"></canvas></div></div>
+ <div>
+  <div class="row" id="brushes"></div>
+  <p class="say mono" id="cellSay" role="status"></p>
+ </div>
+ <div class="wide" style="grid-column:1/-1">
+  <div class="row"><button id="bRuns">findRuns()</button><button id="bDrop">dropOnce()</button><button class="go" id="bRun">Let it play out</button><button id="bReset">Reset</button></div>
+  <p class="say" id="editSay" role="status"></p>
+  <p class="soft" style="margin-bottom:4px">The same board as text, which is what gets sent to other players:</p>
+  <p class="mono" id="pack"></p>
+ </div>
+</div>
+<pre tabindex="0"><code><i>// A cell is 0 (empty) or 1 + kind * 3 + colour, so a board packs into a string.</i>
+export const GERM = 0, SINGLE = 1, LEFT = 2, RIGHT = 3, BOTTOM = 4, TOP = 5, BURST = 6;
+export const cell = (kind, color) =&gt; 1 + kind * 3 + color;
+export const kindOf = (c) =&gt; Math.floor((c - 1) / 3);
+export const colorOf = (c) =&gt; (c - 1) % 3;</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/engine.js#L6" target="_blank" rel="noopener">public/engine.js, line 6</a></p>
+<h3>Three things worth knowing</h3>
+<p><b>The falling capsule isn't in the list.</b> It's kept separately as a position and a rotation, and <code>lock()</code> writes it into the board when it lands. That makes moving it cheap: try the new spot, and keep it if it fits.</p>
+<p><b>Nothing on screen is "moved".</b> Every frame wipes the canvas and repaints all of it from the numbers. There's no picture to get out of step with the game.</p>
+<p><b>Friends' boards use the same drawing function.</b> Yours reads from your own game, and theirs reads from the last snapshot that arrived.</p>
+<pre tabindex="0"><code>export function drawBottle(canvas, snapshot, { time = 0, rain = null } = {}) {
+  const [g, w, h] = fit(canvas);
+  if (!snapshot || !w) return;
+  const s = w / W;
+  drawBackground(g, W, H, s);
+  unpackBoard(snapshot.board).forEach((c, i) =&gt; {
+    if (c) drawCell(g, c, (i % W) * s, Math.floor(i / W) * s, s, time);
+  });
+  if (snapshot.piece) {
+    const [x, y, o, a, b] = snapshot.piece;
+    for (const [cx, cy, c] of capsuleCells({ x, y, o, a, b })) drawCell(g, c, cx * s, cy * s, s, time);
+  }
+  if (snapshot.wind?.[1] === 0 &amp;&amp; time) drawGust(g, w, h, s, snapshot.wind[0], time);</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/render.js#L22" target="_blank" rel="noopener">public/render.js, line 22</a></p>
+</section>
+
+<section>
+<h2>Where are the assets? There aren't any</h2>
+<p>No image files, no sprite sheets, no sound files. Germs are shapes drawn with code, so they're sharp at any size.</p>
+<label>Size: <output id="sizeOut"></output><input type="range" id="size" min="12" max="96" value="56"></label>
+<div class="art" id="art"></div>
+<p class="soft">The blinking and swaying come from the clock: each germ works out its pose from the time and its position.</p>
+<h3>Sounds are a few numbers each</h3>
+<div class="row" id="sfx"></div>
+<p class="soft">Heads up: these make noise.</p>
+<pre tabindex="0"><code>const sounds = {
+  faster: () =&gt; [392, 523, 698].forEach((f, i) =&gt; tone(f, f, 0.08, 'square', i * 0.07)),
+  gust: () =&gt; [0, 0.12, 0.26].forEach((d, i) =&gt; tone(240 + i * 60, 520 + i * 90, 0.28, 'sine', d)),
+  lock: () =&gt; tone(170, 110, 0.07),
+  burst: (chain) =&gt; tone(420 + chain * 90, 700 + chain * 120, 0.16),
+  rain: () =&gt; [0, 0.06, 0.13, 0.19].forEach((d, i) =&gt; tone(1100 - i * 130, 600 - i * 60, 0.09, 'sine', d)),
+  cleared: () =&gt; [523, 659, 784, 1047].forEach((f, i) =&gt; tone(f, f, 0.22, 'triangle', i * 0.11)),
+  out: () =&gt; tone(300, 90, 0.5),
+};
+</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/client.js#L81" target="_blank" rel="noopener">public/client.js, line 81</a></p>
+<p>Each <code>tone()</code> slides from one pitch to another while fading out. A burst starts higher the longer your chain is.</p>
+<div class="tbl"><table><thead><tr><th>What</th><th>Where it lives</th></tr></thead><tbody>
+<tr><td>Germs, capsules, bursts</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/editions/pills/look.js#L38" target="_blank" rel="noopener">germ()</a>, <a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/editions/pills/look.js#L25" target="_blank" rel="noopener">half()</a> and <a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/editions/pills/look.js#L86" target="_blank" rel="noopener">burst()</a></td></tr>
+<tr><td>Rain streaks, wind, falling confetti</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/render.js#L22" target="_blank" rel="noopener">drawBottle()</a>, <a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/render.js#L50" target="_blank" rel="noopener">drawGust()</a> and <a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/render.js#L76" target="_blank" rel="noopener">drawParty()</a></td></tr>
+<tr><td>Cloud, umbrella, wind, sun and moon icons</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/index.html#L22" target="_blank" rel="noopener">SVG shapes inside index.html</a></td></tr>
+<tr><td>Sounds</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/client.js#L60" target="_blank" rel="noopener">tone()</a> and <a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/client.js#L81" target="_blank" rel="noopener">the list of sounds</a></td></tr>
+<tr><td>The browser tab icon</td><td><code>editions/pills/icon.svg</code>, the one actual picture</td></tr>
+</tbody></table></div>
+<p style="margin-top:14px">Storm clouds is the same game with a different <code>look.js</code>, which is why a new edition doesn't need an artist's folder.</p>
+</section>
+
+<section>
+<h2>Follow a score to the high score board</h2>
+<p>One germ's journey, from pop to podium.</p>
+<template data-step="A germ pops"><p>The engine adds points the moment a run is found. <code>popped</code> counts germs in this one move, so each extra one doubles. It goes back to 0 when the turn ends.</p><pre tabindex="0"><code>resolve() {
+  const runs = findRuns(this.board);
+  if (!runs.length) return this.endTurn();
+  const partner = { [LEFT]: 1, [RIGHT]: -1, [TOP]: W, [BOTTOM]: -W };
+  const hit = new Set(runs.flatMap((run) =&gt; run.cells));
+  for (const i of hit) {
+    const kind = kindOf(this.board[i]);
+    if (kind === GERM) {
+      this.germs--;
+      this.score += germPoints(++this.popped, this.speed);
+    }</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/engine.js#L319" target="_blank" rel="noopener">public/engine.js, line 319</a></p></template>
+<template data-step="The total rides along"><p>There's no "I scored" message. Your running total is just one field in the board snapshot you already send.</p><pre tabindex="0"><code>snapshot() {
+  const p = this.piece;
+  return {
+    board: this.board.map((c) =&gt; String.fromCharCode(48 + c)).join(''),
+    piece: p &amp;&amp; [p.x, p.y, p.o, p.a, p.b],
+    next: [this.next.a, this.next.b],
+    germs: this.germs,
+    score: this.score,
+    pending: this.pending.length,
+   <i> // Which way the wind will blow, and in how many pieces. 0 means it's blowing now.</i>
+    ...(this.challenges.has('wind') &amp;&amp; { wind: [this.windDir, this.phase === 'gust' ? 0 : this.windIn()] }),
+  };
+}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/engine.js#L376" target="_blank" rel="noopener">public/engine.js, line 376</a></p></template>
+<template data-step="The server keeps the latest"><p>For every snapshot, the server checks its shape, then notes your germs and score. By the end of the round it already knows your total.</p><pre tabindex="0"><code>} else if (message.t === 'board') {
+  const snapshot = cleanSnapshot(message.snapshot, rules);
+  if (!snapshot) return;
+  seat.germs = snapshot.germs;
+  seat.score = snapshot.score;
+  const text = JSON.stringify({ t: 'board', seat: seat.id, snapshot });
+  for (const other of room.members) if (other !== socket &amp;&amp; other.readyState === 1) other.send(text);</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/server.js#L460" target="_blank" rel="noopener">server.js, line 460</a></p></template>
+<template data-step="Your round ends"><p>Your page says "end", with no score in it. The server uses the last total it noted, and calls <code>record()</code>.</p><pre tabindex="0"><code>end(seat, how) {
+  if (seat.status !== 'playing') return;
+  if (how === 'cleared') {
+    seat.germs = 0;
+    if (!seat.place) this.finish(seat);
+  }
+ <i> // Someone who had already won as the last one standing keeps that win.</i>
+  seat.status = how === 'out' &amp;&amp; seat.place ? 'survived' : how;
+  this.record(seat, this);
+  this.update();
+}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/server.js#L227" target="_blank" rel="noopener">server.js, line 227</a></p></template>
+<template data-step="Is it possible?"><p>It skips scores from players without a board key, zeros, rounds that were too short, and totals that can't come from that many germs.</p><pre tabindex="0"><code>export function believable({ score, speed, popped }) {
+  let most = 0;
+  for (let nth = 1; nth &lt;= popped; nth++) most += germPoints(nth, speed);<i> // all in one move</i>
+  return score % germPoints(1, speed) === 0 &amp;&amp; score &gt;= popped * germPoints(1, speed) &amp;&amp; score &lt;= most;
+}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/server.js#L76" target="_blank" rel="noopener">server.js, line 76</a></p></template>
+<template data-step="Save it"><p>One row in Postgres. The random id means that if the connection drops and it tries again, you can't be saved twice.</p><pre tabindex="0"><code>async function save(id, board, { name, score, level, speed, challenges }) {
+ <i> // The id makes a retry harmless if the first try did get through.</i>
+  await query(
+    'INSERT INTO scores (id, edition, name, score, level, speed, challenges, board) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING',
+    [id, edition, name, score, level, speed, challenges, board],
+  );</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/scores.js#L58" target="_blank" rel="noopener">scores.js, line 58</a></p></template>
+<template data-step="Where did you land?"><p>Your rank is one more than the number of better scores. Ties go to whoever got there first. The answer returns to your page as a <code>scored</code> message, which shows "New family high score!"</p><pre tabindex="0"><code>  `SELECT count(*)::int + 1 AS rank FROM scores, (SELECT at FROM scores WHERE id = $1) mine
+   WHERE edition = $2 AND board = $4 AND id &lt;&gt; $1 AND (score &gt; $3 OR (score = $3 AND scores.at &lt;= mine.at))`,
+  [id, edition, score, board],
+);
+return rows[0].rank;</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/scores.js#L65" target="_blank" rel="noopener">scores.js, line 65</a></p></template>
+<div class="steps"><nav id="scoreNav" aria-label="Steps"></nav><div id="scorePane"></div></div>
+</section>
+
+<section style="padding-bottom:8px">
+<h2>Multiplayer: every message in a real round</h2>
+<p>I recorded this from the real server: Ada and Cy join, play a very short scripted round, and Ada wins. Each connection is a WebSocket, a phone line that stays open so either end can talk at any time. Step through it.</p>
+<div class="row"><button class="go" id="wNext">Next message</button><button id="wBack">Back</button><span class="soft" id="wPos"></span></div>
+<div class="multi">
+ <div><div class="who"><span>Ada</span><span>Server</span><span>Cy</span></div><div id="wire"></div></div>
+ <div><p id="wSay" role="status" style="min-height:6em"></p><p class="src" id="wSrc"></p><pre id="json" tabindex="0" aria-label="The message"></pre><p class="soft" id="wBytes"></p></div>
+</div>
+<h3>Why not have the server run the games?</h3>
+<p>Then every key press would travel to the server and back before your capsule moved. Here it moves instantly, and the server only handles what players share: who's in the room, who gets rained on and who won. The cost is trust, which is why the score check above exists.</p>
+<h3>What keeps the traffic small</h3>
+<p>A page sends its board at most 20 times a second (10 in rooms of five or more), and skips it when nothing changed.</p>
+<pre tabindex="0"><code>function share(id, bottle, now = false) {
+  const last = lastSent.get(id);
+  const at = performance.now();
+  if (!now &amp;&amp; last &amp;&amp; at - last.at &lt; (crowded() ? 100 : 50)) return;<i> // each one goes to everybody</i>
+  const snapshot = bottle.snapshot();
+  const text = JSON.stringify(snapshot);
+  if (text === last?.text) return;
+  lastSent.set(id, { text, at });
+  send({ t: 'board', seat: id, snapshot });
+}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/client.js#L201" target="_blank" rel="noopener">public/client.js, line 201</a></p>
+</section>
+
+<script>
+(()=>{
+// How the game works, for any edition: createEngine(rules) gives the board helpers and
+// the Bottle class for that edition's rules. No DOM, no network: call step() 60 times a second.
+
+const TICKS_PER_SECOND = 60;
+
+// A cell is 0 (empty) or 1 + kind * 3 + colour, so a board packs into a string.
+const GERM = 0, SINGLE = 1, LEFT = 2, RIGHT = 3, BOTTOM = 4, TOP = 5, BURST = 6;
+const cell = (kind, color) => 1 + kind * 3 + color;
+const kindOf = (c) => Math.floor((c - 1) / 3);
+const colorOf = (c) => (c - 1) % 3;
+
+const SOFT_DROP = 2;
+const REPEAT_DELAY = 11, REPEAT_RATE = 4;
+const BURST_TICKS = 18, SETTLE_TICKS = 5, GUST_TICKS = 40;
+const PIECES_PER_GUST = 8;
+
+/**
+ * Only germs score. Faster speeds are worth more, and each extra germ in the same
+ * move is worth double the one before, up to the sixth.
+ */
+const germPoints = (nth, speed) => 100 * (speed + 1) * 2 ** (Math.min(nth, 6) - 1);
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffle(list, random) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+/** The two cells a capsule covers. o: 0 = a left, 1 = a top, 2 = a right, 3 = a bottom. */
+function capsuleCells({ x, y, o, a, b }) {
+  if (o === 0) return [[x, y, cell(LEFT, a)], [x + 1, y, cell(RIGHT, b)]];
+  if (o === 1) return [[x, y - 1, cell(TOP, a)], [x, y, cell(BOTTOM, b)]];
+  if (o === 2) return [[x, y, cell(LEFT, b)], [x + 1, y, cell(RIGHT, a)]];
+  return [[x, y - 1, cell(TOP, b)], [x, y, cell(BOTTOM, a)]];
+}
+
+const unpackBoard = (text) => Array.from(text, (ch) => ch.charCodeAt(0) - 48);
+
+function createEngine(rules) {
+  const { width: W, height: H } = rules;
+  const NECK = W / 2 - 1; // left column of a new piece
+  const at = (x, y) => y * W + x;
+
+  /** Fill a board with germs. No two of a colour sit two apart, so nothing starts near-matched. */
+  function makeBoard(level, random) {
+    const rows = rules.rows(level);
+    const want = rules.germs(level);
+    for (;;) {
+      const board = new Array(W * H).fill(0);
+      const spots = [];
+      for (let y = H - rows; y < H; y++) for (let x = 0; x < W; x++) spots.push([x, y]);
+      let placed = 0;
+      for (const [x, y] of shuffle(spots, random)) {
+        const near = [[x - 2, y], [x + 2, y], [x, y - 2], [x, y + 2]]
+          .filter(([a, b]) => a >= 0 && a < W && b >= 0 && b < H)
+          .map(([a, b]) => board[at(a, b)])
+          .filter(Boolean)
+          .map(colorOf);
+        const color = [0, 1, 2].map((i) => (placed + i) % 3).find((c) => !near.includes(c));
+        if (color === undefined) continue;
+        board[at(x, y)] = cell(GERM, color);
+        if (++placed === want) return board;
+      }
+    }
+  }
+
+  /** Every horizontal or vertical run of four or more of one colour. */
+  function findRuns(board) {
+    const runs = [];
+    const scan = (count, length, index) => {
+      for (let i = 0; i < count; i++) {
+        let start = 0;
+        for (let j = 1; j <= length; j++) {
+          const first = board[index(i, start)];
+          const here = j < length ? board[index(i, j)] : 0;
+          if (first && here && colorOf(first) === colorOf(here)) continue;
+          if (first && j - start >= 4) {
+            const cells = [];
+            for (let k = start; k < j; k++) cells.push(index(i, k));
+            runs.push({ color: colorOf(first), cells });
+          }
+          start = j;
+        }
+      }
+    };
+    scan(H, W, (y, x) => at(x, y));
+    scan(W, H, (x, y) => at(x, y));
+    return runs;
+  }
+
+  /** Drop everything unsupported by one row. Returns whether anything moved. */
+  function dropOnce(board) {
+    let moved = false;
+    for (let y = H - 2; y >= 0; y--) {
+      for (let x = 0; x < W; x++) {
+        const c = board[at(x, y)];
+        if (!c) continue;
+        const kind = kindOf(c);
+        if (kind === GERM || kind === RIGHT || board[at(x, y + 1)]) continue;
+        if (kind === LEFT) {
+          if (board[at(x + 1, y + 1)]) continue;
+          board[at(x + 1, y + 1)] = board[at(x + 1, y)];
+          board[at(x + 1, y)] = 0;
+        }
+        // Bottom halves go first, so the top half of an upright capsule follows by itself.
+        board[at(x, y + 1)] = c;
+        board[at(x, y)] = 0;
+        moved = true;
+      }
+    }
+    return moved;
+  }
+
+  /**
+   * Push the top piece of each column one step, if the space beside it is free. Pieces
+   * still joined, and anything under a germ, stay put. Whatever is now unsupported
+   * falls as usual.
+   */
+  function blow(board, dir) {
+    let moved = false;
+    // Start at the far side, so a piece can follow into space its neighbour just left.
+    for (let i = 0; i < W; i++) {
+      const x = dir > 0 ? W - 1 - i : i;
+      let y = 0;
+      while (y < H && !board[at(x, y)]) y++;
+      if (y === H || kindOf(board[at(x, y)]) !== SINGLE) continue;
+      const to = x + dir;
+      if (to < 0 || to >= W || board[at(to, y)]) continue;
+      board[at(to, y)] = board[at(x, y)];
+      board[at(x, y)] = 0;
+      moved = true;
+    }
+    return moved;
+  }
+
+  class Bottle {
+    /** emit(name, detail) reports: faster, gust, lock, burst, combo, rain, cleared, out. */
+    constructor({ seed, level = rules.defaultLevel, speed = 1, faster = true, challenges = [], emit = () => {} }) {
+      this.emit = emit;
+      this.speed = speed;
+      this.faster = faster; // speed up as the round goes on?
+      this.speedups = 0;
+      this.challenges = new Set(challenges); // see challenges.js
+      this.capsules = rng(seed); // same capsules for everyone in a round
+      this.weather = rng(seed ^ 0x5eed);
+      this.board = makeBoard(level, rng(seed + 1));
+      this.germs = rules.germs(level);
+      this.held = { left: false, right: false, down: false };
+      this.dir = 0;
+      this.repeat = 0;
+      this.timer = 0;
+      this.combo = [];
+      this.score = 0;
+      this.popped = 0; // germs so far in this move
+      this.pending = [];
+      this.raining = false; // is what's falling now someone else's rain?
+      this.rained = false;  // at most one shower and one gust per turn
+      this.blown = false;
+      this.gusts = rng(seed ^ 0x817d); // the same wind for everyone in a round
+      this.windDir = this.turnWind();
+      this.dropped = 0;
+      this.over = null;
+      this.piece = null;
+      this.next = this.draw();
+      this.spawn();
+    }
+
+    draw() {
+      const pick = () => Math.floor(this.capsules() * 3);
+      return { a: pick(), b: pick() };
+    }
+
+    turnWind() {
+      return this.gusts() < 0.5 ? -1 : 1;
+    }
+
+    /** Pieces still to land before the next gust, counting this one. */
+    windIn() {
+      return PIECES_PER_GUST - ((this.dropped - 1) % PIECES_PER_GUST);
+    }
+
+    spawn() {
+      this.raining = this.rained = this.blown = false;
+      this.held.down = false; // a held soft drop must not carry into the next capsule
+      this.timer = 0;
+      if (this.board[at(NECK, 0)] || this.board[at(NECK + 1, 0)]) return this.finish('out');
+      this.piece = { x: NECK, y: 0, o: 0, ...this.next };
+      this.next = this.draw();
+      this.dropped++;
+      // It happens when, say, the tenth piece shows up as "next".
+      if (this.faster && this.speedups < rules.maxSpeedups && (this.dropped + 1) % rules.piecesPerSpeedup === 0) {
+        this.speedups++;
+        this.emit('faster');
+      }
+      this.phase = 'fall';
+    }
+
+    finish(how) {
+      this.over = how;
+      this.piece = null;
+      this.emit(how);
+    }
+
+    fits(piece) {
+      return capsuleCells(piece).every(
+        ([x, y]) => x >= 0 && x < W && y < H && (y < 0 || !this.board[at(x, y)]),
+      );
+    }
+
+    move(dx, dy) {
+      if (!this.piece) return false;
+      const moved = { ...this.piece, x: this.piece.x + dx, y: this.piece.y + dy };
+      if (!this.fits(moved)) return false;
+      this.piece = moved;
+      return true;
+    }
+
+    rotate(turn) {
+      if (!this.piece) return;
+      const turned = { ...this.piece, o: (this.piece.o + turn + 4) % 4 };
+      for (const dx of [0, -1]) {
+        const tried = { ...turned, x: turned.x + dx };
+        if (this.fits(tried)) {
+          this.piece = tried;
+          return;
+        }
+        if (turned.o % 2) return; // only lying down against a wall gets a nudge
+      }
+    }
+
+    press(action) {
+      if (this.over) return;
+      if (action === 'cw') this.rotate(1);
+      else if (action === 'ccw') this.rotate(-1);
+      else {
+        this.held[action] = true;
+        if (action !== 'down') {
+          this.dir = action === 'left' ? -1 : 1;
+          this.repeat = REPEAT_DELAY;
+          this.move(this.dir, 0);
+        }
+      }
+    }
+
+    release(action) {
+      if (!(action in this.held)) return;
+      this.held[action] = false;
+      if (action !== 'down') {
+        this.dir = this.held.left ? -1 : this.held.right ? 1 : 0;
+        this.repeat = REPEAT_DELAY;
+      }
+    }
+
+    /** Queue single halves to fall after the current capsule lands. */
+    rainOn(colors) {
+      if (!this.over) this.pending.push(colors);
+    }
+
+    gravity() {
+      return rules.gravity(this.speed, this.speedups);
+    }
+
+    step() {
+      if (this.over) return;
+      if (this.phase === 'fall') {
+        if (this.dir && --this.repeat <= 0) {
+          this.move(this.dir, 0);
+          this.repeat = REPEAT_RATE;
+        }
+        if (++this.timer >= (this.held.down ? Math.min(SOFT_DROP, this.gravity()) : this.gravity())) {
+          this.timer = 0;
+          if (!this.move(0, 1)) this.lock();
+        }
+      } else if (this.phase === 'burst') {
+        if (++this.timer >= BURST_TICKS) {
+          this.timer = 0;
+          this.board = this.board.map((c) => (c && kindOf(c) === BURST ? 0 : c));
+          this.phase = 'settle';
+        }
+      } else if (this.phase === 'gust') {
+        if (++this.timer >= GUST_TICKS) {
+          this.timer = 0;
+          blow(this.board, this.windDir);
+          this.windDir = this.turnWind();
+          this.phase = 'settle';
+        }
+      } else if (++this.timer >= SETTLE_TICKS) {
+        this.timer = 0;
+        if (!dropOnce(this.board)) this.resolve();
+      }
+    }
+
+    lock() {
+      const cells = capsuleCells(this.piece);
+      const cutOff = cells.some(([, y]) => y < 0);
+      for (const [x, y, c] of cells) {
+        if (y >= 0) this.board[at(x, y)] = cutOff || !rules.linked ? cell(SINGLE, colorOf(c)) : c;
+      }
+      this.piece = null;
+      this.emit('lock');
+      if (rules.linked) return this.resolve();
+      this.phase = 'settle'; // each half finds its own footing before anything matches
+      this.timer = 0;
+    }
+
+    resolve() {
+      const runs = findRuns(this.board);
+      if (!runs.length) return this.endTurn();
+      const partner = { [LEFT]: 1, [RIGHT]: -1, [TOP]: W, [BOTTOM]: -W };
+      const hit = new Set(runs.flatMap((run) => run.cells));
+      for (const i of hit) {
+        const kind = kindOf(this.board[i]);
+        if (kind === GERM) {
+          this.germs--;
+          this.score += germPoints(++this.popped, this.speed);
+        }
+        const other = i + partner[kind];
+        if (partner[kind] && !hit.has(other)) {
+          this.board[other] = cell(SINGLE, colorOf(this.board[other]));
+        }
+      }
+      for (const i of hit) this.board[i] = cell(BURST, colorOf(this.board[i]));
+      this.combo.push(...runs.map((run) => run.color));
+      this.emit('burst', this.combo.length);
+      if (this.germs === 0) return this.finish('cleared');
+      this.phase = 'burst';
+      this.timer = 0;
+    }
+
+    endTurn() {
+      // Matches made by someone else's rain don't rain back.
+      if (this.combo.length >= 2 && !this.raining) this.emit('combo', this.combo.slice(0, 4));
+      this.combo = [];
+      this.popped = 0;
+      this.raining = false;
+      if (this.pending.length && !this.rained) return this.shower();
+      if (this.challenges.has('wind') && !this.blown && this.dropped % PIECES_PER_GUST === 0) return this.gust();
+      this.spawn();
+    }
+
+    gust() {
+      this.blown = true;
+      this.phase = 'gust';
+      this.timer = 0;
+      this.emit('gust', this.windDir);
+    }
+
+    shower() {
+      this.raining = this.rained = true;
+      const colors = this.pending.shift();
+      const everyOther = Array.from({ length: Math.floor(W / 2) }, (_, i) => i * 2);
+      const offset = Math.floor(this.weather() * 2);
+      const columns = shuffle(everyOther, this.weather).map((x) => x + offset);
+      colors.forEach((color, i) => {
+        if (!this.board[at(columns[i], 0)]) this.board[at(columns[i], 0)] = cell(SINGLE, color);
+      });
+      this.emit('rain', colors);
+      this.phase = 'settle';
+      this.timer = 0;
+    }
+
+    /** Everything another screen needs to draw this bottle. */
+    snapshot() {
+      const p = this.piece;
+      return {
+        board: this.board.map((c) => String.fromCharCode(48 + c)).join(''),
+        piece: p && [p.x, p.y, p.o, p.a, p.b],
+        next: [this.next.a, this.next.b],
+        germs: this.germs,
+        score: this.score,
+        pending: this.pending.length,
+        // Which way the wind will blow, and in how many pieces. 0 means it's blowing now.
+        ...(this.challenges.has('wind') && { wind: [this.windDir, this.phase === 'gust' ? 0 : this.windIn()] }),
+      };
+    }
+  }
+
+  return { W, H, makeBoard, findRuns, dropOnce, blow, Bottle };
+}
+
+// Pill bottle: an 8 by 16 bottle and the original NES game's speeds.
+
+// Ticks per row (https://tetris.wiki/Dr._Mario#Gravity). Slow, medium and fast start
+// partway down the table; every tenth capsule moves one step along it, up to 49 times.
+const GRAVITY = [
+  70, 68, 66, 64, 62, 60, 58, 56, 54, 52, 50, 48, 46, 44, 42, 40, 38, 36, 34, 32,
+  30, 28, 26, 24, 22, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 10, 9, 9, 8,
+  8, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5,
+  4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1,
+];
+const START = [15, 25, 31];
+
+const rules = {
+  width: 8,
+  height: 16,
+  linked: true, // the two halves of a capsule stay joined after landing
+  maxLevel: 20,
+  defaultLevel: 5,
+  /** How many germs a level has, and how many rows from the bottom they may fill. */
+  germs: (level) => 4 * (level + 1),
+  rows: (level) => (level < 15 ? 10 : level < 17 ? 11 : level < 19 ? 12 : 13),
+  piecesPerSpeedup: 10,
+  maxSpeedups: 49,
+  /** Ticks per row. speed: 0 slow, 1 medium, 2 fast. */
+  gravity: (speed, speedups) => GRAVITY[START[speed] + speedups],
+};
+
+// How the pill bottle edition draws one cell. Each colour also has its own germ shape
+// and capsule mark, so the game never depends on telling colours apart.
+
+const FILL = ['#ffcb3d', '#ff6f61', '#55b8ff'];
+const SHADE = ['#a86f00', '#a3261b', '#0a5c9e'];
+const INK = '#14243a';
+
+function mark(g, color, cx, cy, s) {
+  g.fillStyle = SHADE[color];
+  g.beginPath();
+  if (color === 0) g.arc(cx, cy, s * 0.15, 0, Math.PI * 2);
+  else if (color === 1) {
+    g.rect(cx - s * 0.2, cy - s * 0.065, s * 0.4, s * 0.13);
+    g.rect(cx - s * 0.065, cy - s * 0.2, s * 0.13, s * 0.4);
+  } else {
+    g.moveTo(cx, cy - s * 0.22);
+    g.lineTo(cx + s * 0.19, cy);
+    g.lineTo(cx, cy + s * 0.22);
+    g.lineTo(cx - s * 0.19, cy);
+  }
+  g.fill();
+}
+
+function half(g, kind, color, x, y, s) {
+  const gap = s * 0.05, round = s * 0.42, flat = s * 0.06;
+  const joined = { [LEFT]: 'r', [RIGHT]: 'l', [TOP]: 'b', [BOTTOM]: 't' }[kind];
+  const l = x + (joined === 'l' ? 0 : gap), r = x + s - (joined === 'r' ? 0 : gap);
+  const t = y + (joined === 't' ? 0 : gap), b = y + s - (joined === 'b' ? 0 : gap);
+  const corner = (...sides) => (sides.includes(joined) ? flat : round);
+  g.fillStyle = FILL[color];
+  g.beginPath();
+  g.roundRect(l, t, r - l, b - t, [corner('t', 'l'), corner('t', 'r'), corner('b', 'r'), corner('b', 'l')]);
+  g.fill();
+  mark(g, color, x + s / 2, y + s / 2, s);
+}
+
+function germ(g, color, x, y, s, time) {
+  const cx = x + s / 2, cy = y + s / 2;
+  const sway = Math.sin(time / 380 + x * 3 + y) * s * 0.03;
+  g.fillStyle = FILL[color];
+  g.beginPath();
+  if (color === 0) { // spiky
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + sway * 0.15;
+      const r = s * (i % 2 ? 0.35 : 0.48);
+      g.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    }
+  } else if (color === 1) { // horned
+    g.moveTo(x + s * 0.12, y + s * 0.05 + sway);
+    g.lineTo(x + s * 0.36, y + s * 0.22);
+    g.lineTo(x + s * 0.64, y + s * 0.22);
+    g.lineTo(x + s * 0.88, y + s * 0.05 - sway);
+    g.lineTo(x + s * 0.92, y + s * 0.66);
+    g.quadraticCurveTo(cx, y + s * 1.14, x + s * 0.08, y + s * 0.66);
+  } else { // drip
+    g.moveTo(cx + sway * 2, y + s * 0.02);
+    g.bezierCurveTo(x + s * 0.62, y + s * 0.26, x + s * 0.93, y + s * 0.34, x + s * 0.93, y + s * 0.6);
+    g.bezierCurveTo(x + s * 0.93, y + s * 1.08, x + s * 0.07, y + s * 1.08, x + s * 0.07, y + s * 0.6);
+    g.bezierCurveTo(x + s * 0.07, y + s * 0.34, x + s * 0.38, y + s * 0.26, cx + sway * 2, y + s * 0.02);
+  }
+  g.closePath();
+  g.fill();
+
+  const blink = (time / 90 + x * 7 + y * 3) % 47 < 1.5;
+  for (const side of [-1, 1]) {
+    const ex = cx + side * s * 0.15, ey = cy + s * (color === 2 ? 0.04 : -0.04);
+    g.fillStyle = blink ? SHADE[color] : '#fff';
+    g.beginPath();
+    g.ellipse(ex, ey, s * 0.115, blink ? s * 0.025 : s * 0.13, 0, 0, Math.PI * 2);
+    g.fill();
+    if (blink) continue;
+    g.fillStyle = INK;
+    g.beginPath();
+    g.arc(ex + sway, ey + s * 0.02, s * 0.06, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.strokeStyle = SHADE[color];
+  g.lineWidth = s * 0.07;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.arc(cx, cy + s * 0.32, s * 0.1, Math.PI * 1.15, Math.PI * 1.85);
+  g.stroke();
+}
+
+function burst(g, color, x, y, s) {
+  g.strokeStyle = FILL[color];
+  g.lineWidth = s * 0.12;
+  g.beginPath();
+  g.arc(x + s / 2, y + s / 2, s * 0.3, 0, Math.PI * 2);
+  g.stroke();
+}
+
+/** Draw cell c with its top left corner at (x, y) and sides of length s. */
+function drawCell(g, c, x, y, s, time) {
+  const kind = kindOf(c), color = colorOf(c);
+  if (kind === GERM) germ(g, color, x, y, s, time);
+  else if (kind === BURST) burst(g, color, x, y, s);
+  else half(g, kind, color, x, y, s);
+}
+
+function drawBackground(g, columns, rows, s) {
+  g.fillStyle = 'rgba(255,255,255,.025)';
+  for (let y = 0; y < rows; y++) for (let x = y % 2; x < columns; x += 2) g.fillRect(x * s, y * s, s, s);
+}
+
+// Canvas drawing shared by every edition. The edition's look.js draws the cells.
+
+const { width: W, height: H } = rules;
+
+function fit(canvas) {
+  const ratio = window.devicePixelRatio || 1;
+  const w = Math.round(canvas.clientWidth * ratio);
+  const h = Math.round(canvas.clientHeight * ratio);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const g = canvas.getContext('2d');
+  g.clearRect(0, 0, w, h);
+  return [g, w, h];
+}
+
+/** rain: 0..1 progress of a shower to draw over the board, or null. */
+function drawBottle(canvas, snapshot, { time = 0, rain = null } = {}) {
+  const [g, w, h] = fit(canvas);
+  if (!snapshot || !w) return;
+  const s = w / W;
+  drawBackground(g, W, H, s);
+  unpackBoard(snapshot.board).forEach((c, i) => {
+    if (c) drawCell(g, c, (i % W) * s, Math.floor(i / W) * s, s, time);
+  });
+  if (snapshot.piece) {
+    const [x, y, o, a, b] = snapshot.piece;
+    for (const [cx, cy, c] of capsuleCells({ x, y, o, a, b })) drawCell(g, c, cx * s, cy * s, s, time);
+  }
+  if (snapshot.wind?.[1] === 0 && time) drawGust(g, w, h, s, snapshot.wind[0], time);
+  if (rain !== null) {
+    g.strokeStyle = `rgba(190,225,255,${0.75 * (1 - rain)})`;
+    g.lineWidth = s * 0.07;
+    g.lineCap = 'round';
+    for (let i = 0; i < 26; i++) {
+      const x = ((i * 0.381966) % 1) * w;
+      const y = (((i * 0.754878) % 1) + rain * 1.6) % 1 * h;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x - s * 0.12, y + s * 0.75);
+      g.stroke();
+    }
+  }
+}
+
+function drawGust(g, w, h, s, dir, time) {
+  g.strokeStyle = 'rgba(255,255,255,.7)';
+  g.lineWidth = s * 0.07;
+  g.lineCap = 'round';
+  for (let i = 0; i < 12; i++) {
+    const length = s * (1.5 + (i % 3));
+    const along = (((i * 0.381966) % 1) + (time / 1000) * (1.6 + (i % 4) * 0.3)) % 1;
+    const x = dir > 0 ? along * (w + length) - length : w - along * (w + length);
+    const y = (((i * 0.618034) % 1) * 0.9 + 0.05) * h;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.bezierCurveTo(x + length * 0.3, y - s * 0.2, x + length * 0.7, y + s * 0.2, x + length, y);
+    g.stroke();
+  }
+}
+
+function drawNext(canvas, next) {
+  const [g, w, h] = fit(canvas);
+  if (!next || !w) return;
+  const s = Math.min(w / 2, h);
+  const x = (w - s * 2) / 2, y = (h - s) / 2;
+  drawCell(g, cell(LEFT, next[0]), x, y, s, 0);
+  drawCell(g, cell(RIGHT, next[1]), x + s, y, s, 0);
+}
+
+/** Capsules tumbling down the whole screen, for a win. */
+function drawParty(canvas, time) {
+  const [g, w, h] = fit(canvas);
+  if (!w) return;
+  const s = Math.max(w, h) / 34;
+  for (let i = 0; i < 48; i++) {
+    const speed = 0.09 + ((i * 0.569840) % 1) * 0.12; // screens per second
+    const y = ((((i * 0.754878) % 1) + (time / 1000) * speed) % 1) * (h + s * 4) - s * 2;
+    g.save();
+    g.translate(((i * 0.381966) % 1) * w, y);
+    g.rotate(i + (time / 1000) * (i % 2 ? 1 : -1) * (0.6 + speed * 5));
+    drawCell(g, cell(LEFT, i % 3), -s, -s / 2, s, 0);
+    drawCell(g, cell(RIGHT, Math.floor(i / 3) % 3), 0, -s / 2, s, 0);
+    g.restore();
+  }
+}
+
+const LOG=[
+{"from":"Ada","to":["server"],"bytes":82,"m":{"t":"join","board":"example-key-for-tutorial","seats":[{"name":"Ada","level":0}]}},
+{"from":"server","to":["Ada"],"bytes":23,"m":{"t":"welcome","you":1}},
+{"from":"server","to":["Ada"],"bytes":325,"m":{"t":"room","code":"JQZT","startsIn":null,"decidesIn":null,"winner":null,"starters":0,"solo":false,"phase":"lobby","paused":false,"seats":[{"id":1,"owner":1,"away":false,"name":"Ada","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"waiting","place":null,"wins":0,"germs":null,"score":0}]}},
+{"from":"Cy","to":["server"],"bytes":60,"m":{"t":"join","room":"JQZT","seats":[{"name":"Cy","level":0}]}},
+{"from":"server","to":["Cy"],"bytes":23,"m":{"t":"welcome","you":2}},
+{"from":"server","to":["Cy","Ada"],"bytes":509,"m":{"t":"room","code":"JQZT","startsIn":null,"decidesIn":null,"winner":null,"starters":0,"solo":false,"phase":"lobby","paused":false,"seats":[{"id":1,"owner":1,"away":false,"name":"Ada","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"waiting","place":null,"wins":0,"germs":null,"score":0},{"id":2,"owner":2,"away":false,"name":"Cy","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"waiting","place":null,"wins":0,"germs":null,"score":0}]}},
+{"from":"Ada","to":["server"],"bytes":43,"m":{"t":"set","seat":1,"prefs":{"ready":true}}},
+{"from":"server","to":["Ada","Cy"],"bytes":508,"m":{"t":"room","code":"JQZT","startsIn":null,"decidesIn":null,"winner":null,"starters":0,"solo":false,"phase":"lobby","paused":false,"seats":[{"id":1,"owner":1,"away":false,"name":"Ada","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":true,"status":"waiting","place":null,"wins":0,"germs":null,"score":0},{"id":2,"owner":2,"away":false,"name":"Cy","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"waiting","place":null,"wins":0,"germs":null,"score":0}]}},
+{"from":"Cy","to":["server"],"bytes":43,"m":{"t":"set","seat":2,"prefs":{"ready":true}}},
+{"from":"server","to":["Ada","Cy"],"bytes":505,"m":{"t":"room","code":"JQZT","startsIn":null,"decidesIn":null,"winner":null,"starters":2,"solo":false,"phase":"playing","paused":false,"seats":[{"id":1,"owner":1,"away":false,"name":"Ada","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"playing","place":null,"wins":0,"germs":4,"score":0},{"id":2,"owner":2,"away":false,"name":"Cy","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"playing","place":null,"wins":0,"germs":4,"score":0}]}},
+{"from":"server","to":["Ada","Cy"],"bytes":30,"m":{"t":"start","seed":362480440}},
+{"from":"Ada","to":["server"],"bytes":239,"m":{"t":"board","seat":1,"snapshot":{"board":"00000000000000000000000000000000000000000000000000000010000000000000000030000000000000000000000000000000200010000000000000000000","piece":[3,6,0,0,1],"next":[0,0],"germs":4,"score":0,"pending":0}}},
+{"from":"server","to":["Cy"],"bytes":239,"m":{"t":"board","seat":1,"snapshot":{"board":"00000000000000000000000000000000000000000000000000000010000000000000000030000000000000000000000000000000200010000000000000000000","piece":[3,6,0,0,1],"next":[0,0],"germs":4,"score":0,"pending":0}}},
+{"from":"Ada","to":["server"],"bytes":37,"m":{"t":"combo","seat":1,"colors":[1,2]}},
+{"from":"server","to":["Ada","Cy"],"bytes":43,"m":{"t":"rain","from":1,"to":2,"colors":[1,2]}},
+{"from":"Ada","to":["server"],"bytes":235,"m":{"t":"board","seat":1,"snapshot":{"board":"00000000000000000000000000000000000000000000000000000010000000000000000030000000000000000000000000000000200010000000000000000000","piece":null,"next":[0,0],"germs":0,"score":1600,"pending":0}}},
+{"from":"server","to":["Cy"],"bytes":235,"m":{"t":"board","seat":1,"snapshot":{"board":"00000000000000000000000000000000000000000000000000000010000000000000000030000000000000000000000000000000200010000000000000000000","piece":null,"next":[0,0],"germs":0,"score":1600,"pending":0}}},
+{"from":"Ada","to":["server"],"bytes":36,"m":{"t":"end","seat":1,"how":"cleared"}},
+{"from":"server","to":["Ada","Cy"],"bytes":522,"m":{"t":"room","code":"JQZT","startsIn":null,"decidesIn":null,"winner":{"id":1,"name":"Ada"},"starters":2,"solo":false,"phase":"playing","paused":false,"seats":[{"id":1,"owner":1,"away":false,"name":"Ada","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"cleared","place":1,"wins":1,"germs":0,"score":1600},{"id":2,"owner":2,"away":false,"name":"Cy","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"playing","place":null,"wins":0,"germs":4,"score":0}]}},
+{"from":"server","to":["Ada"],"bytes":32,"m":{"t":"scored","seat":1,"rank":1}},
+{"from":"Cy","to":["server"],"bytes":32,"m":{"t":"end","seat":2,"how":"out"}},
+{"from":"server","to":["Ada","Cy"],"bytes":516,"m":{"t":"room","code":"JQZT","startsIn":null,"decidesIn":null,"winner":{"id":1,"name":"Ada"},"starters":2,"solo":false,"phase":"lobby","paused":false,"seats":[{"id":1,"owner":1,"away":false,"name":"Ada","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"cleared","place":1,"wins":1,"germs":0,"score":1600},{"id":2,"owner":2,"away":false,"name":"Cy","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"out","place":null,"wins":0,"germs":4,"score":0}]}}
+]
+;const REPO='https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/';
+const $=id=>document.getElementById(id);const engine=createEngine(rules),{Bottle}=engine;const calm=matchMedia('(prefers-reduced-motion: reduce)');
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
+const link=(file,line,name)=>{const a=el('a',name??`${file}:${line}`);a.href=`${REPO}${file}#L${line}`;a.target='_blank';a.rel='noopener';return a;};
+
+/* loop */
+const rates=[['30 Hz',30],['60 Hz',60],['120 Hz',120],['Hidden tab',1]];let hz=60,A,B,debt,sinceFrame,ticks,frames,marks=[],nCount,t0;
+function restart(){const o={seed:77,level:3,speed:1};A=new Bottle(o);B=new Bottle(o);debt=0;sinceFrame=0;ticks=frames=nCount=0;marks=[];t0=performance.now();}
+for(const [name,v] of rates){const b=el('button',name);b.setAttribute('aria-pressed',v===hz);b.onclick=()=>{hz=v;for(const x of $('hz').children)x.setAttribute('aria-pressed',x===b);restart();loopText();};$('hz').append(b);}
+function loopText(){$('loopSay').textContent={30:'Slow screen: each refresh pays off 2 ticks. The one-per-refresh game runs at half speed.',60:'The screen and the game happen to match, so both boards agree. This is where the bug would hide.',120:'Fast screen: every other refresh pays off a tick. The one-per-refresh game runs twice as fast.',1:'A refresh only comes once a second, so it pays off about 60 ticks at once. The capsule jumps, but it\'s where it should be.'}[hz];}
+function virtualFrame(ms,now){frames++;marks.push({at:now,k:0});debt+=Math.min(ms,2000);let n=0;for(;debt>=1000/60-1e-6;debt-=1000/60){A.step();ticks++;n++;}for(let i=0;i<n;i++)marks.push({at:now-(n-1-i)*Math.min(1000/60,ms/n),k:1});B.step();nCount++;if(A.over||B.over)restart();}
+function drawLanes(now){const c=$('lanes'),r=devicePixelRatio||1,w=c.clientWidth*r,h=c.clientHeight*r;if(!w)return;if(c.width!==w|0||c.height!==h|0){c.width=w;c.height=h;}const g=c.getContext('2d'),cs=getComputedStyle(document.documentElement);g.clearRect(0,0,w,h);const span=hz===1?3000:600;marks=marks.filter(m=>now-m.at<span+100);g.font=`${12*r}px ${getComputedStyle(document.body).fontFamily}`;g.fillStyle=cs.getPropertyValue('--muted-foreground');g.fillText('Screen refreshes',0,12*r);g.fillText('Game ticks',0,58*r);for(const m of marks){const x=w-(now-m.at)/span*w;g.fillStyle=cs.getPropertyValue(m.k?'--primary':'--foreground');g.fillRect(x,(m.k?64:18)*r,2*r,22*r);}}
+function gravityText(){const n=Number($('caps').value),t=s=>rules.gravity(s,Math.min(49,Math.floor(n/10)));$('capsOut').textContent=n;$('gravSay').textContent=`Medium drops a row every ${t(1)} ticks, or ${(60/t(1)).toFixed(1)} rows a second. Slow is at ${(60/t(0)).toFixed(1)} and fast is at ${(60/t(2)).toFixed(1)}.`;}
+$('caps').oninput=gravityText;
+
+/* editor */
+const KIND=['germ','single half','left half','right half','bottom half','top half','bursting'],COLOR=['yellow','red','blue'];
+let board,cur,brush=cell(GERM,1),runs=[],player=null;
+function resetBoard(){board=new Array(128).fill(0);const p=(x,y,c)=>{board[y*8+x]=c;};for(const x of [1,2,3])p(x,13,cell(GERM,1));p(4,8,cell(SINGLE,1));p(4,14,cell(GERM,0));p(1,15,cell(GERM,2));p(6,15,cell(GERM,2));p(5,6,cell(LEFT,2));p(6,6,cell(RIGHT,0));cur=8*8+4;runs=[];player=null;$('editSay').textContent='There\'s a red half floating above a gap in a row of red germs. You know what to do.';showCell();}
+function showCell(){const c=board[cur],x=cur%8,y=cur>>3;$('cellSay').textContent=`cell ${cur} = row ${y} × 8 + column ${x}. `+(c?`Value ${c} = 1 + ${kindOf(c)} × 3 + ${colorOf(c)}: ${COLOR[colorOf(c)]} ${KIND[kindOf(c)]}.`:'Value 0: empty.');const text=board.map(v=>String.fromCharCode(48+v)).join('');const b=el('b',text[cur]);$('pack').replaceChildren(text.slice(0,cur),b,text.slice(cur+1));}
+function paint(){if(player)return;const c=board[cur],mate={[LEFT]:1,[RIGHT]:-1,[TOP]:8,[BOTTOM]:-8}[c?kindOf(c):-1];if(mate)board[cur+mate]=cell(SINGLE,colorOf(board[cur+mate]));board[cur]=brush;runs=[];showCell();}
+$('edit').addEventListener('pointerdown',e=>{const r=$('edit').getBoundingClientRect();cur=Math.min(15,Math.max(0,Math.floor((e.clientY-r.top)/r.height*16)))*8+Math.min(7,Math.max(0,Math.floor((e.clientX-r.left)/r.width*8)));paint();});
+$('editBox').addEventListener('keydown',e=>{const d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-8,ArrowDown:8}[e.key];if(d){e.preventDefault();const n=cur+d;if(n>=0&&n<128&&!(Math.abs(d)===1&&(n>>3)!==(cur>>3))){cur=n;showCell();}}else if(e.key===' '){e.preventDefault();paint();}});
+const icon=(c,size)=>{const k=el('canvas');k.width=k.height=size*2;if(c)drawCell(k.getContext('2d'),c,0,0,size*2,0);return k;};
+[...[0,1,2].map(c=>cell(GERM,c)),...[0,1,2].map(c=>cell(SINGLE,c)),0].forEach(c=>{const b=el('button',undefined,'brush');b.setAttribute('aria-label',c?`${COLOR[colorOf(c)]} ${KIND[kindOf(c)]}`:'Eraser');b.setAttribute('aria-pressed',c===brush);if(c)b.append(icon(c,36));else b.textContent='✕';b.onclick=()=>{brush=c;for(const x of $('brushes').children)x.setAttribute('aria-pressed',x===b);};$('brushes').append(b);});
+$('bRuns').onclick=()=>{if(player)return;runs=engine.findRuns(board);$('editSay').textContent=runs.length?`Found ${runs.length}: `+runs.map(r=>`${COLOR[r.color]} at cells ${r.cells.join(', ')}`).join('; ')+'.':'No runs. It scans every row and column for four or more of one color.';};
+$('bDrop').onclick=()=>{if(player)return;runs=[];const m=engine.dropOnce(board);$('editSay').textContent=m?'Everything loose fell exactly one row. Call it again until nothing moves.':'Nothing moved: it returned false, which is how the engine knows things have settled.';showCell();};
+$('bRun').onclick=()=>{if(player)return;runs=[];player=new Bottle({seed:1,level:0,faster:false});Object.assign(player,{board:board.slice(),germs:999,piece:null,phase:'settle',timer:0,score:0,combo:[],popped:0,lines:0});player.emit=(e,d)=>{if(e==='burst')player.lines=d;};$('editSay').textContent='Settle, look for runs, burst, repeat…';};
+$('bReset').onclick=resetBoard;
+function stepEditor(){if(!player)return;player.step();if(player.phase==='fall'||player.over){const {lines,score}=player;player=null;$('editSay').textContent=lines?`Done: ${lines} ${lines===1?'line':'lines'} and ${score.toLocaleString()} points on medium.${lines>1?' Two or more is a combo, so it would rain on someone.':''}`:'Settled, with nothing to burst.';}else board=player.board.slice();showCell();}
+function drawEditor(time){drawBottle($('edit'),{board:board.map(c=>String.fromCharCode(48+c)).join(''),piece:null},{time});const c=$('edit'),g=c.getContext('2d'),s=c.width/8;g.lineWidth=s*.08;g.strokeStyle='#fff';for(const i of new Set(runs.flatMap(r=>r.cells)))g.strokeRect((i%8)*s+s*.05,(i>>3)*s+s*.05,s*.9,s*.9);g.setLineDash([s*.15,s*.1]);g.strokeStyle='rgba(255,255,255,.7)';g.strokeRect((cur%8)*s+s*.05,(cur>>3)*s+s*.05,s*.9,s*.9);g.setLineDash([]);}
+
+/* art and sound */
+const pieces=[[cell(GERM,0)],[cell(GERM,1)],[cell(GERM,2)],[cell(LEFT,1),cell(RIGHT,2)],[cell(SINGLE,0)],[cell(BURST,1)]].map(cs=>{const c=el('canvas');$('art').append(c);return {c,cs};});
+function drawArt(time){const s=Number($('size').value),r=devicePixelRatio||1;$('sizeOut').textContent=`${s} pixels`;for(const {c,cs} of pieces){const w=s*cs.length;if(c.width!==Math.round(w*r)||c.height!==Math.round(s*r)){c.width=Math.round(w*r);c.height=Math.round(s*r);c.style.width=w+'px';c.style.height=s+'px';}const g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);cs.forEach((k,i)=>drawCell(g,k,i*s*r,0,s*r,time));}}
+let audio;const soundOn=true;
+function tone(from, to, length, type = 'triangle', delay = 0) {
+  if (!soundOn) return;
+  if (audio?.state !== 'running') return;
+  const at = audio.currentTime + delay;
+  const osc = audio.createOscillator(), gain = audio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, at);
+  osc.frequency.exponentialRampToValueAtTime(to, at + length);
+  gain.gain.setValueAtTime(0.12, at);
+  gain.gain.exponentialRampToValueAtTime(0.001, at + length);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(at);
+  osc.stop(at + length);
+}
+const sounds = {
+  faster: () => [392, 523, 698].forEach((f, i) => tone(f, f, 0.08, 'square', i * 0.07)),
+  gust: () => [0, 0.12, 0.26].forEach((d, i) => tone(240 + i * 60, 520 + i * 90, 0.28, 'sine', d)),
+  lock: () => tone(170, 110, 0.07),
+  burst: (chain) => tone(420 + chain * 90, 700 + chain * 120, 0.16),
+  rain: () => [0, 0.06, 0.13, 0.19].forEach((d, i) => tone(1100 - i * 130, 600 - i * 60, 0.09, 'sine', d)),
+  cleared: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.22, 'triangle', i * 0.11)),
+  out: () => tone(300, 90, 0.5),
+};
+
+
+for(const [name,key,arg] of [['Land','lock'],['Burst','burst',1],['Chain of 4','burst',4],['Rain','rain'],['Wind','gust'],['Speeding up','faster'],['All clear','cleared'],['Out','out']]){const b=el('button',name);b.onclick=async()=>{audio??=new AudioContext();await audio.resume();sounds[key](arg);};$('sfx').append(b);}
+
+/* score */
+const SCORE=[...document.querySelectorAll('template[data-step]')];
+SCORE.forEach((s,i)=>{const b=el('button',`${i+1}. ${s.dataset.step}`);b.onclick=()=>showScore(i);$('scoreNav').append(b);});
+function showScore(i){const s=SCORE[i];[...$('scoreNav').children].forEach((b,j)=>j===i?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current'));$('scorePane').replaceChildren(s.content.cloneNode(true));}
+
+/* wire */
+const NOTES=[
+  ["Ada opens a room. There's no code in the message, so the server makes one up. The key says which high score board counts.", "server.js", 389, "join()"],
+  ["You're connection number 1. Pages use this to tell which seats are theirs.", "public/client.js", 127, "receive()"],
+  ["The whole room, every time anything changes. Sending everything beats sending changes: a page that missed something is right again at the next one.", "public/client.js", 250, "updateRoom()"],
+  ["Cy joins with Ada's code. No board key, so Cy's score won't be saved.", "server.js", 389, "join()"],
+  ["Cy is connection number 2.", "public/client.js", 127, "receive()"],
+  ["Now there are two seats, and both pages get the same picture.", "public/client.js", 250, "updateRoom()"],
+  ["Ada presses \"I'm ready\". Name, level, speed and rain all use this same message.", "server.js", 432, "handle()"],
+  ["Ada shows as ready. startsIn stays empty because it takes two ready players to start the 30-second clock.", "public/client.js", 250, "updateRoom()"],
+  ["Cy is ready too, so that's everyone.", "server.js", 432, "handle()"],
+  ["The phase flips to playing. Fun find from this recording: this one goes out twice, once from starting the round and once from handling \"set\". It's harmless, just a bit chatty.", "public/client.js", 250, "updateRoom()"],
+  ["One number starts the round. Both pages build the same pieces from it, count down from 3, and play.", "public/client.js", 173, "startRound()"],
+  ["Ada's board. The long string is the 128 cells, piece is the falling capsule, and next is what's coming. This is most of the traffic.", "server.js", 432, "handle()"],
+  ["The server checks it and passes it on to everyone but Ada.", "public/client.js", 127, "receive()"],
+  ["Ada cleared two lines, red and blue. The page doesn't choose a victim, it just reports.", "server.js", 220, "rain()"],
+  ["The server picked Cy, the only other player. Everyone hears about it, but only Cy's page adds the rain, once Cy's turn is over.", "public/client.js", 127, "receive()"],
+  ["Ada's final board: 0 germs left, 1,600 points.", "server.js", 432, "handle()"],
+  ["Passed on to Cy.", "public/client.js", 127, "receive()"],
+  ["Ada's page says it's done. Notice there's no score in here.", "server.js", 227, "end()"],
+  ["Ada has won, but the phase is still playing because Cy is still going.", "public/client.js", 250, "updateRoom()"],
+  ["Ada's score reached the board, in first place. Only Ada is told.", "public/client.js", 377, "showRank()"],
+  ["Cy is out.", "server.js", 227, "end()"],
+  ["Nobody's left playing, so the room is back to the lobby. Both pages see the phase change and show the results.", "public/client.js", 320, "updateResults()"],
+];
+let at=0;LOG.forEach((m,i)=>{const b=el('button',undefined,'lane');const left=m.from==='Ada'||m.to.includes('Ada'),right=m.from==='Cy'||m.to.includes('Cy');const L=el('span',left?(m.from==='Ada'?`${m.m.t} →`:`← ${m.m.t}`):'\u00a0'),R=el('span',right?(m.from==='Cy'?`← ${m.m.t}`:`${m.m.t} →`):'\u00a0');if(left)L.className='on '+(m.from==='Ada'?'r':'l');if(right)R.className='on '+(m.from==='Cy'?'l':'r');b.append(L,R);b.setAttribute('aria-label',`${m.from} to ${m.to.join(' and ')}: ${m.m.t}`);b.onclick=()=>show(i);$('wire').append(b);});
+function show(i){at=i;const m=LOG[i],[say,file,line,fn]=NOTES[i];[...$('wire').children].forEach((b,j)=>{j===i?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current');b.style.opacity=j>i?.45:1;});$('wSay').textContent=say;$('wSrc').replaceChildren('Handled by ',link(file,line,fn));$('json').textContent=JSON.stringify(m.m,null,1).replace(/\[\n\s+(-?\d+(?:,\n\s+-?\d+)*)\n\s*\]/g,(_,x)=>'['+x.replace(/\n\s+/g,' ')+']');$('wBytes').textContent=`${m.from} → ${m.to.join(' and ')}, ${m.bytes} bytes`;$('wPos').textContent=`${i+1} of ${LOG.length}`;$('wBack').disabled=!i;$('wNext').disabled=i===LOG.length-1;}
+$('wNext').onclick=()=>show(at+1);$('wBack').onclick=()=>show(at-1);
+
+let last=performance.now(),acc=0;
+function frame(){const now=performance.now(),dt=Math.min(now-last,200);last=now;acc+=dt;sinceFrame+=dt;for(;sinceFrame>=1000/hz;sinceFrame-=1000/hz)virtualFrame(1000/hz,now-sinceFrame);for(;acc>=1000/60;acc-=1000/60)stepEditor();
+ const time=calm.matches?0:now;drawLanes(now);drawBottle($('good'),A.snapshot(),{time:0});drawBottle($('naive'),B.snapshot(),{time:0});$('goodN').textContent=`${ticks} ticks`;$('naiveN').textContent=`${nCount} ticks`;drawEditor(time);drawArt(time);requestAnimationFrame(frame);}
+restart();loopText();gravityText();resetBoard();showScore(0);show(0);frame();
+})();
+</script></body></html>

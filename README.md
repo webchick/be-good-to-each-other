@@ -78,6 +78,9 @@ has its own board, and changing the key starts an empty one.
 They share every feature and setting. See [ARCHITECTURE.md](ARCHITECTURE.md) for how it all
 fits together, and `npm test` to check it.
 
+For a hands-on version, download [docs/under-the-hood.html](docs/under-the-hood.html) and open
+it in a browser. It runs the real engine, with code to poke at.
+
 ## License
 
 Copyright (C) 2026 Angie Byron and contributors.
