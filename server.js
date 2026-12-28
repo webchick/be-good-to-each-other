@@ -174,15 +174,24 @@ class Room {
     if (typeof prefs.ready === 'boolean') seat.ready = prefs.ready;
   }
 
-  /** Call after anything that could end a round, start one, or run the get-ready clock. */
+  /**
+   * Call after anything that could end a round, start one, or run the get-ready clock.
+   * Then tells everyone how the room is now.
+   */
   update() {
     this.maybeEnd();
-    if (this.phase !== 'lobby') return;
+    if (this.phase === 'lobby' && this.checkReady()) return this.start();
+    this.sync();
+  }
+
+  /** Whether everyone is ready. If only some are, the clock runs. */
+  checkReady() {
     const ready = this.seats.filter((s) => s.ready).length;
     const enough = ready >= (this.solo && this.seats.length === 1 ? 1 : 2);
-    if (enough && ready === this.seats.length) this.start();
-    else if (!enough) this.stopClock();
+    if (enough && ready === this.seats.length) return true;
+    if (!enough) this.stopClock();
     else if (!this.clock) this.startClock();
+    return false;
   }
 
   startClock() {
@@ -268,7 +277,6 @@ class Room {
     seat.status = keepPlaying ? 'playing' : 'survived';
     if (!keepPlaying) this.record(seat, this);
     this.update();
-    this.sync();
   }
 
   /** The connection dropped without a goodbye. Mid-round, keep their place for a while. */
@@ -319,7 +327,6 @@ class Room {
     if (!this.members.size) this.emptySince = Date.now();
     this.paused = false; // whoever paused may be the one who left
     this.update();
-    this.sync();
   }
 }
 
@@ -447,12 +454,10 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
     if (message.t === 'set') {
       room.configure(seat, message.prefs ?? {});
       room.update();
-      room.sync();
     } else if (message.t === 'remove') {
       if (room.seats.filter((s) => s.owner === socket).length < 2) return;
       room.seats = room.seats.filter((s) => s !== seat);
       room.update();
-      room.sync();
     } else if (message.t === 'decide') {
       room.decide(seat, message.keepPlaying === true);
     } else if (seat.status !== 'playing') {
@@ -469,7 +474,6 @@ export async function createGameServer({ edition = 'pills', readyMs = READY_MS, 
     } else if (message.t === 'end') {
       if (message.how !== 'cleared' && message.how !== 'out') return;
       room.end(seat, message.how);
-      room.sync();
     }
   }
 

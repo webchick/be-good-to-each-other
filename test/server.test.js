@@ -22,15 +22,16 @@ after(() => {
 
 async function connect(join) {
   const socket = new WebSocket(`ws://localhost:${port}`);
-  const inbox = [];
+  const inbox = [], all = [];
   const waiting = [];
   socket.on('message', (data) => {
     inbox.push(JSON.parse(data));
+    all.push(inbox.at(-1));
     for (const check of [...waiting]) check();
   });
   await once(socket, 'open');
   const client = {
-    socket, inbox,
+    socket, inbox, all,
     send: (m) => socket.send(JSON.stringify(m)),
     until: (match) => new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`timed out; got ${JSON.stringify(inbox.slice(-3))}`)), 2000);
@@ -93,6 +94,19 @@ test('one player cannot start alone; two ready players share a seed', async () =
   b.send({ t: 'set', seat: 2, prefs: { ready: true } });
   const [x, y] = await Promise.all([a, b].map((c) => c.until((m) => m.t === 'start')));
   assert.equal(x.seed, y.seed);
+});
+
+test('starting a round describes the room once', async () => {
+  const a = await connect({});
+  const { code } = await a.until(room());
+  const b = await connect({ room: code });
+  await a.until(room((m) => m.seats.length === 2));
+  a.send({ t: 'set', seat: 1, prefs: { ready: true } });
+  await a.until(room((m) => m.seats[0].ready));
+  b.send({ t: 'set', seat: 2, prefs: { ready: true } });
+  b.send({ t: 'combo', seat: 2, colors: [0, 1] }); // its rain comes after anything about the start
+  await a.until((m) => m.t === 'rain');
+  assert.deepEqual(a.all.slice(-3).map((m) => m.t), ['room', 'start', 'rain']);
 });
 
 test('rain takes turns and skips anyone with an umbrella', async () => {
