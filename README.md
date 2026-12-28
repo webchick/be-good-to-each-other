@@ -79,7 +79,8 @@ They share every feature and setting. See [ARCHITECTURE.md](ARCHITECTURE.md) for
 fits together, and `npm test` to check it.
 
 For a hands-on version, download [docs/under-the-hood.html](docs/under-the-hood.html) and open
-it in a browser. It runs the real engine, with code to poke at.
+it in a browser. It runs the real engine, with code to poke at. Part two is
+[docs/dropouts-and-weather.html](docs/dropouts-and-weather.html).
 
 ## License
 

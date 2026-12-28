@@ -41,7 +41,7 @@ function between(file, start, end) {
 
 for (const name of readdirSync(at('docs/src')).filter((n) => n.endsWith('.html'))) {
   const page = read(`docs/src/${name}`)
-    .replace('{{base}}', () => `<style>\n${read('docs/src/base.css')}</style>`)
+    .replace('{{base}}', () => `<style>\n${read('docs/src/base.css')}${read('docs/src/guide.css')}</style>`)
     .replace(/\{\{code:(.+?)\|(.+?)\|(\d+)\}\}/g, (_, ...a) => snippet(...a))
     .replace(/\{\{ref:(.+?)\|(.+?)\|(.+?)\}\}/g, (_, file, start, text) => link(file, find(file, start)[1] + 1, text))
     .replace(/\{\{line:(.+?)\|(.+?)\}\}/g, (_, file, start) => find(file, start)[1] + 1)

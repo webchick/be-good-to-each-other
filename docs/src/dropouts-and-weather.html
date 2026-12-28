@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Dropouts, rain and wind: Be Good to Each Other</title>
+{{base}}
+</head><body>
+<header class="top"><h1>Dropouts, rain and wind</h1><p>The fiddliest parts of <a href="https://github.com/webchick/be-good-to-each-other">Be Good to Each Other</a>. New here? Start with <a href="under-the-hood.html">Under the hood</a>.</p></header>
+
+<section>
+<h2>Break Ada's connection</h2>
+<p>Ada is mid-game, and a robot is doing the playing. The server in the middle is the real room code, running in this page. Only the internet is pretend, so cut it as often as you like.</p>
+<div class="row" id="modes"></div>
+<div class="trio">
+ <div><div class="boardbox"><canvas id="adaBoard"></canvas><div class="veil" id="adaVeil"></div></div><div class="cap">Ada's screen</div></div>
+ <div><div class="cap" style="margin:0 0 8px">What the server knows</div><div id="seats"></div></div>
+ <div id="cySide"><div class="boardbox"><canvas id="cyBoard"></canvas><div class="veil" id="cyVeil"></div></div><div class="cap">Ada's board, as Cy sees it</div></div>
+</div>
+<div class="row"><button class="go" id="wifi">Cut Ada's Wi-Fi</button><button id="tab">Ada leaves on purpose</button><button id="restart">Restart the server</button><button id="reset">Start over</button></div>
+<ul class="log" id="story" aria-live="polite" style="min-height:11em"></ul>
+<p class="soft">Waiting is sped up here: 5 times faster with Cy, 25 times when Ada's alone.</p>
+</section>
+
+<section>
+<h2>How Ada gets back in</h2>
+<p>The game itself never leaves Ada's page. All the server has to do is keep the seat warm and be sure it's really Ada.</p>
+<template data-step="Goodbye, or gone?"><p>Closing the tab or pressing Leave sends a goodbye code, 1000 or 1001. Losing Wi-Fi sends nothing, because it can't. That's how the server knows whether to wait for you.</p>{{code:server.js|// Leaving and closing the page say goodbye|2}}<p>If the line just goes silent, the server checks for a pulse every 10 seconds, and treats you as gone if the last check got no answer.</p></template>
+<template data-step="The page holds on"><p>The page doesn't throw the game away. It lets go of any held keys, remembers which seats were Ada's, and tries again every 1.5 seconds.</p>{{code:public/client.js|// Keep my games. They wait|13}}</template>
+<template data-step="The seat is held"><p>With others playing, the hold is 30 seconds. Alone, nobody's waiting, so it's 5 minutes. The <code>back</code> check is for someone who returned before the server noticed they'd gone.</p>{{code:server.js|drop(socket) {|14}}</template>
+<template data-step="Is it really Ada?"><p>Each browser tab makes up a random key and only shows it to the server. Matching keys get the seats back. Knowing the room code isn't enough, so Cy can't steal Ada's game.</p>{{code:server.js|resume(socket, ids) {|13}}<p>The <code>terminate()</code> line prevents ghosts: two connections both claiming to be Ada.</p></template>
+<template data-step="Catching up"><p>Ada's page sends the current board, since Cy's copy is stale. If the game ended just as the line dropped, it says so now. Then it counts down from 3.</p>{{code:public/client.js|function resumeGames() {|10}}</template>
+<template data-step="What if the server restarted?"><p>Rooms live in memory, so the server has forgotten everything. A solo player's page still has the whole game, so it hands over the germs left and the score, and carries on. With friends there's no fair way to put everyone's round back together, so they go back to the lobby.</p>{{code:server.js|restoreSolo(seat, { germs, score }) {|6}}</template>
+<div class="steps"><nav id="stepNav" aria-label="Steps"></nav><div id="stepPane"></div></div>
+</section>
+
+<section>
+<h2>Throw weather at a turn</h2>
+<p>Rain and wind can't just happen whenever. They wait for a gap: after your move has finished, and before your next capsule. Queue some up and watch the order.</p>
+<div class="edit">
+ <div class="boardbox"><canvas id="skyBoard"></canvas></div>
+ <div>
+  <div class="row"><button class="go" id="rainIt">Rain on it</button><button id="blowIt">Gust after this piece</button></div>
+  <label style="display:block;margin-bottom:14px"><input type="checkbox" id="slow"> Slow motion</label>
+  <dl class="flags"><dt>pending</dt><dd id="fPending"></dd><dt>raining</dt><dd id="fRaining"></dd><dt>rained</dt><dd id="fRained"></dd><dt>blown</dt><dd id="fBlown"></dd></dl>
+  <canvas class="strip" id="strip" role="img" aria-label="Recent phases of the turn as colored blocks"></canvas>
+  <div id="keys"></div>
+ </div>
+ <div class="wide" style="grid-column:1/-1"><p style="margin:0 0 4px"><b>What endTurn() decided</b></p><ul class="log" id="decided" style="min-height:8em"><li>Try the buttons. This shows turns where some weather happened.</li></ul></div>
+</div>
+<h3>One function, asked again and again</h3>
+<p>Every time the board settles, the engine calls <code>endTurn()</code>. It does the first thing that's due and stops. Rain makes things fall, so the board settles again, and <code>endTurn()</code> gets asked again. Only when nothing's left do you get a new capsule.</p>
+{{code:public/engine.js|endTurn() {|11}}
+<p><code>rained</code> and <code>blown</code> are why it can't go on forever: one shower and one gust per turn, at most. Extra showers wait in <code>pending</code> for your next turns.</p>
+<h3>Why rain can't start a war</h3>
+<p>If your rain makes a lucky double line on my board, that would rain back on you, which might rain back on me… So anything that bursts while <code>raining</code> is true doesn't count as a combo. Wind is different: it happens to your own board, so lines it makes do count.</p>
+{{code:public/engine.js|shower() {|14}}
+<p>Drops land in every other column, so they can't line up with each other as they fall.</p>
+</section>
+
+<section style="padding-bottom:8px">
+<h2>The wind has to start at the far end</h2>
+<p>A gust pushes the top loose piece of each column sideways, if there's room. Check the columns in the wrong order and everybody's blocked by a neighbor who hasn't moved yet. It's like a queue: the person at the front has to step first.</p>
+<div class="pair"><div><canvas id="farSide"></canvas><div class="cap">Our way<span>Front of the queue first</span></div></div><div><canvas id="nearSide"></canvas><div class="cap">Wrong way<span>Back of the queue first</span></div></div></div>
+<div class="row"><button id="gustL">← Blow left</button><button class="go" id="gustR">Blow right →</button><button id="gustReset">Reset</button></div>
+<p class="say" id="gustSay" role="status">The germ on the left is stuck to the glass, and the capsule on the right is still in one piece, so neither will budge.</p>
+{{code:public/engine.js|function blow(board, dir) {|17}}
+</section>
+
+<script>
+(()=>{
+/*ENGINE*/
+const $=id=>document.getElementById(id);const engine=createEngine(rules),{Bottle}=engine;const calm=matchMedia('(prefers-reduced-motion: reduce)');
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
+
+/* The server's own Room class, with its few outside needs filled in. */
+// Node's timers have unref(); a browser's are plain numbers.
+const startTimer=(fn,ms)=>({timer:window.setTimeout(fn,ms),unref(){}}),stopTimer=t=>window.clearTimeout(t?.timer);
+const FRIEND_HOLD=6000,SOLO_HOLD=12000;
+const Room=(()=>{
+const MAX_SEATS=8,MAX_SEATS_EACH=4,MAX_REMEMBERED=20,EMPTY_ROOM_MS=SOLO_HOLD,CHALLENGES={wind:{}};
+const randomInt=n=>Math.floor(Math.random()*n),isInt=(n,a,b)=>Number.isInteger(n)&&n>=a&&n<=b,cleanName=n=>typeof n==='string'?n:'';
+const setTimeout=startTimer,clearTimeout=stopTimer;
+/*ROOM*/
+return Room;})();
+
+/* A robot that plays well enough to look busy. */
+function pilot(b){
+ if(!b.piece||b.phase!=='fall')return;
+ if(b.flown!==b.dropped){b.flown=b.dropped;b.wait=8;let best;const {a,b:c}=b.piece;
+  for(let o=0;o<4;o++)for(let x=0;x<8;x++){const fits=y=>b.fits({x,y,o,a,b:c});if(!fits(0))continue;let y=0;while(fits(y+1))y++;const cells=capsuleCells({x,y,o,a,b:c});if(cells.some(([,j])=>j<0))continue;
+   const after=b.board.slice();for(const [i,j,k] of cells)after[j*8+i]=k;let v=y*2;for(const r of engine.findRuns(after))v+=60+150*r.cells.filter(k=>kindOf(after[k])===GERM).length;
+   for(const [i,j,k] of cells){let n=0,q=j+1;while(q<16&&after[q*8+i]&&colorOf(after[q*8+i])===colorOf(k)){n+=kindOf(after[q*8+i])===GERM?4:2;q++;}v+=n*3;if(!n&&q<16&&after[q*8+i])v-=8;}
+   if(!best||v>best.v)best={v,x,o};}
+  b.plan=best;}
+ if(!b.plan||--b.wait>0)return;b.wait=5;
+ if(b.piece.o!==b.plan.o){const was=b.piece.o;b.rotate(1);if(b.piece.o!==was)return;}
+ else if(b.piece.x!==b.plan.x&&b.move(Math.sign(b.plan.x-b.piece.x),0))return;
+ b.held.down=true;
+}
+
+/* ---- dropouts ---- */
+let alone=false,room,ada,cy,mode=0;const later=new Set();
+const after=(ms,fn)=>{const t=setTimeout(()=>{later.delete(t);fn();},ms);later.add(t);};
+function tell(text){const li=el('li',text);$('story').prepend(li);while($('story').children.length>6)$('story').lastChild.remove();}
+let ids=1;const newSocket=(key,got=()=>{})=>({id:ids++,key,readyState:1,send(t){got(JSON.parse(t));},terminate(){this.readyState=3;}});
+const newRoom=()=>new Room('DEMO',{rules,solo:alone,readyMs:1e8,decideMs:4000,holdMs:FRIEND_HOLD,record(){}});
+const cyHears=m=>{if(m.t==='room')cy.room=m;};
+function reset(){
+ for(const t of later)clearTimeout(t);later.clear();if(room){for(const s of room.seats)stopTimer(s.owner.hold);stopTimer(room.decision);room.stopClock();room.members.clear();}
+ room=newRoom();ada={online:true,wifi:true,left:false,resumeAt:0,socket:newSocket('ada-key'),snap:null};cy={room:null,socket:newSocket('cy-key',cyHears),snap:null};
+ room.members.add(ada.socket);room.addSeat(ada.socket,{name:'Ada',level:6,ready:true});ada.seat=room.seats[0].id;
+ if(!alone){room.members.add(cy.socket);room.addSeat(cy.socket,{name:'Cy',level:6,ready:true});}
+ room.update();ada.bottle=new Bottle({seed:Math.random()*2**31|0,level:6,speed:1});
+ $('story').replaceChildren();tell(alone?'Ada is playing solo.':'Ada and Cy are playing.');$('cySide').style.visibility=alone?'hidden':'';buttons();
+}
+function buttons(){$('wifi').textContent=ada.wifi?"Cut Ada's Wi-Fi":"Bring Ada's Wi-Fi back";$('wifi').disabled=ada.left;$('tab').disabled=ada.left||!ada.online;$('restart').disabled=ada.left||!ada.online;}
+const midRound=()=>room.seats.some(s=>s.owner===ada.socket&&s.status==='playing');
+$('wifi').onclick=()=>{
+ ada.wifi=!ada.wifi;
+ if(!ada.wifi&&ada.online){const held=midRound();ada.online=false;ada.socket.readyState=3;watchLeave();room.drop(ada.socket);tell(held?`Ada vanished without a goodbye. The page pauses the game, and the server holds the seat for ${alone?'5 minutes':'30 seconds'}.`:'Ada vanished between rounds, so there\'s no game to hold a seat for.');retry();}
+ else if(ada.wifi&&!ada.online)tell('Wi-Fi is back. Ada\'s page tries again every 1.5 seconds, so any moment now…');
+ buttons();
+};
+/* Notice when a held seat runs out, by watching the real leave(). */
+function watchLeave(){const s=ada.socket,r=room;r.leave=function(x){Object.getPrototypeOf(r).leave.call(r,x);delete r.leave;if(x===s&&room===r)tell(alone?'Five minutes are up, so the server lets the seat go. Ada\'s page still has the game, though.':'Time\'s up. Ada\'s seat goes, and Cy is the last one standing.');};}
+function retry(){after(1500,()=>{if(ada.left||ada.online)return;if(!ada.wifi)return retry();rejoin();});}
+/* What join() does with a returning page. */
+function rejoin(){
+ const s=newSocket('ada-key'),had=ada.bottle;ada.socket=s;ada.online=true;ada.resumeAt=performance.now()+3000;
+ if(room.resume(s,[ada.seat])){delete room.leave;room.sync();tell('The key matches, so Ada gets the seat back. 3, 2, 1…');}
+ else{
+  const restoring=!room.seats.length&&alone&&had;room.members.add(s);if(restoring)room.nextSeat=ada.seat;room.addSeat(s,{name:'Ada',level:6});const seat=room.seats.at(-1);
+  if(restoring){room.restoreSolo(seat,{germs:had.germs,score:had.score});tell(`The server has no record of this game. Ada's page says "${had.germs} germs left, ${had.score.toLocaleString()} points", and it carries on from there.`);}
+  else{ada.bottle=null;ada.seat=seat.id;tell(room.phase==='playing'?'Too late for this round, but Ada is back in the room for the next one.':'Ada is back in the lobby, ready for a new round.');}
+  room.sync();
+ }
+ buttons();
+}
+$('tab').onclick=()=>{ada.left=true;ada.online=false;room.leave(ada.socket);tell(alone?'Ada said goodbye, so there\'s nothing to hold.':'Ada said goodbye, so the server doesn\'t wait. Cy is the last one standing and wins.');buttons();};
+$('restart').onclick=()=>{
+ for(const s of room.seats)stopTimer(s.owner.hold);stopTimer(room.decision);room.members.clear();room=newRoom();ada.online=false;cy.room=null;tell('The server restarted and forgot every room.');
+ if(!alone)after(1200,()=>{cy.socket=newSocket('cy-key',cyHears);room.members.add(cy.socket);room.addSeat(cy.socket,{name:'Cy',level:6});room.sync();tell('Cy\'s page reconnects and makes the room again, with the same code.');});
+ retry();buttons();
+};
+$('reset').onclick=reset;
+for(const [i,name] of ['Playing with Cy','Playing alone'].entries()){const b=el('button',name);b.setAttribute('aria-pressed',!i);b.onclick=()=>{alone=Boolean(i);for(const x of $('modes').children)x.setAttribute('aria-pressed',x===b);reset();};$('modes').append(b);}
+let holdKey='',holdStart=0;
+function drawDrop(time,now){
+ const b=ada.bottle,going=ada.online&&midRound()&&now>=ada.resumeAt;
+ if(b&&going){pilot(b);b.step();if(b.over)return reset();}
+ if(b&&ada.online&&midRound()&&!alone)cy.snap=b.snapshot();
+ const seen=cy.room?.seats.find(s=>s.name==='Ada');
+ const left=Math.ceil((ada.resumeAt-now)/1000);
+ $('adaVeil').textContent=ada.left?'Tab closed':!ada.online?'Trying to get you back in…':!b||!midRound()?'Waiting for the next round':left>0?String(left):'';
+ $('cyVeil').textContent=!cy.room?'Trying to get you back in…':!seen?'Ada has left':seen.away?'Reconnecting…':seen.status==='waiting'?'Joins next round':'';
+ const lines=room.seats.map(s=>{const held=s.owner.hold&&s.owner.readyState===3;return {name:s.name,state:held?'gone quiet, seat held':{playing:'playing',waiting:'in the lobby',deciding:'last one standing, wins!',survived:'won the round',out:'out'}[s.status]??s.status,held};});
+ const key=JSON.stringify(lines);if(key!==holdKey){if(lines.some(l=>l.held))holdStart=now;holdKey=key;$('seats').replaceChildren(...(lines.length?lines.map(l=>{const d=el('div',undefined,'seatline');d.append(el('b',l.name+': '),l.state);if(l.held){const bar=el('div',undefined,'bar'),f=el('span');bar.append(f);d.append(el('span','','soft'),bar);d.dataset.held=1;}return d;}):[el('p','Nobody. The room is empty.')]));}
+ const h=$('seats').querySelector('[data-held]');if(h){const share=Math.max(0,1-(now-holdStart)/(alone?SOLO_HOLD:FRIEND_HOLD));h.querySelector('.bar span').style.width=share*100+'%';const s=Math.ceil(share*(alone?300:30));h.querySelector('.soft').textContent=` (${s>=60?`${Math.floor(s/60)} min ${s%60} s`:`${s} s`} left)`;}
+}
+
+/* ---- steps ---- */
+const steps=[...document.querySelectorAll('template[data-step]')];
+const showStep=i=>{[...$('stepNav').children].forEach((b,j)=>j===i?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current'));$('stepPane').replaceChildren(steps[i].content.cloneNode(true));};
+steps.forEach((t,i)=>{const b=el('button',`${i+1}. ${t.dataset.step}`);b.onclick=()=>showStep(i);$('stepNav').append(b);});
+
+/* ---- weather ---- */
+const PHASES={fall:['Falling','#8fa6ba'],burst:['Bursting','#ff6f61'],settle:['Settling','#5f7286'],rain:['Rain','#55b8ff'],gust:['Wind','#ffcb3d']};
+for(const [name,c] of Object.values(PHASES)){const k=el('span',name,'key');k.style.setProperty('--c',c);$('keys').append(k);}
+let sky,turnLog=[],strip=[],wetAt=-1e9;
+const phase=()=>sky.phase==='settle'&&sky.raining?'rain':sky.phase;
+function newSky(){
+ sky=new Bottle({seed:Math.random()*2**31|0,level:6,speed:1,faster:false,challenges:['wind'],emit(e){if(e==='rain')wetAt=performance.now();}});turnLog=[];
+ const real=sky.endTurn;
+ sky.endTurn=function(){
+  const {combo,raining,rained,blown,dropped}=this,due=this.pending.length;real.call(this);
+  const why=[];if(raining&&combo.length>1)why.push(`the rain made ${combo.length} lines, which don't count`);else if(!raining&&combo.length>1)why.push(`${combo.length} lines, so tell the server "combo"`);
+  let did;if(this.rained&&!rained)did=`${due} ${due===1?'shower':'showers'} waiting → let it rain`;
+  else if(this.blown&&!blown){if(due)why.push('more rain is due, but one shower a turn is the limit');did=`${dropped} pieces landed, a multiple of 8 → wind`;}
+  else{if(due&&rained)why.push(`${due} still pending, saved for next turn`);did='nothing else is due → next capsule';}
+  turnLog.push([...why,did].join('; '));
+  if(turnLog.length>1)$('decided').replaceChildren(...turnLog.map((t,i)=>el('li',`${['First','Second','Third','Fourth'][i]??'Next'} time: ${t}`)));
+  if(this.phase==='fall'||this.over)turnLog=[];
+ };
+}
+$('rainIt').onclick=()=>sky.rainOn(Array.from({length:3},()=>Math.floor(Math.random()*3)));
+$('blowIt').onclick=()=>{sky.dropped=Math.ceil(sky.dropped/8)*8;sky.flown=sky.dropped;};
+let slowTick=0;
+function stepSky(){
+ if($('slow').checked&&++slowTick%5)return;
+ pilot(sky);sky.step();if(sky.over)return newSky();strip.push(phase());if(strip.length>360)strip.shift();
+}
+function drawStrip(){const c=$('strip'),r=devicePixelRatio||1,w=Math.round(c.clientWidth*r),h=Math.round(c.clientHeight*r);if(!w)return;if(c.width!==w||c.height!==h){c.width=w;c.height=h;}const g=c.getContext('2d');g.clearRect(0,0,w,h);const each=w/360;strip.forEach((p,i)=>{g.fillStyle=PHASES[p][1];g.fillRect(w-(strip.length-i)*each,0,each+1,h);});}
+
+/* ---- blow ---- */
+let far,near;
+function wrongBlow(board,dir){for(let i=0;i<8;i++){const x=dir>0?i:7-i;let y=0;while(y<16&&!board[y*8+x])y++;if(y===16||kindOf(board[y*8+x])!==SINGLE)continue;const to=x+dir;if(to<0||to>7||board[y*8+to])continue;board[y*8+to]=board[y*8+x];board[y*8+x]=0;if(dir>0)i++;else i++;}}
+const queue=()=>{const b=new Array(128).fill(0);b[120]=cell(GERM,2);[1,0,1,2].forEach((c,i)=>{b[121+i]=cell(SINGLE,c);});b[126]=cell(LEFT,0);b[127]=cell(RIGHT,1);return b;};
+const settle=b=>{while(engine.dropOnce(b));};
+function gust(dir){engine.blow(far,dir);wrongBlow(near,dir);settle(far);settle(near);$('gustSay').textContent=far.join()===near.join()?'Same result this time, because nobody was in anyone\'s way.':'On the left, everyone with room took one step. On the right, most of them were stuck behind someone who hadn\'t moved yet.';}
+$('gustL').onclick=()=>gust(-1);$('gustR').onclick=()=>gust(1);const say0=$('gustSay').textContent;$('gustReset').onclick=()=>{far=queue();near=queue();$('gustSay').textContent=say0;};
+function drawRows(c,b,time){const r=devicePixelRatio||1,w=Math.round(c.clientWidth*r),h=Math.round(c.clientHeight*r);if(!w)return;if(c.width!==w||c.height!==h){c.width=w;c.height=h;}const g=c.getContext('2d'),s=w/8;g.clearRect(0,0,w,h);for(let i=112;i<128;i++)if(b[i])drawCell(g,b[i],(i%8)*s,((i>>3)-14)*s,s,time);}
+
+let last=performance.now(),owed=0;
+function frame(){
+ const now=performance.now(),time=calm.matches?0:now;owed+=Math.min(now-last,200);last=now;
+ for(;owed>=1000/60;owed-=1000/60){drawDrop(time,now);stepSky();}
+ drawBottle($('adaBoard'),ada.bottle?.snapshot(),{time});drawBottle($('cyBoard'),cy.snap,{time});
+ const wet=(now-wetAt)/900;drawBottle($('skyBoard'),sky.snapshot(),{time,rain:wet<1&&!calm.matches?wet:null});drawStrip();
+ $('fPending').textContent=sky.pending.length;for(const [id,k] of [['fRaining','raining'],['fRained','rained'],['fBlown','blown']])$(id).textContent=sky[k]?'yes':'no';
+ drawRows($('farSide'),far,time);drawRows($('nearSide'),near,time);
+ requestAnimationFrame(frame);
+}
+reset();showStep(0);newSky();far=queue();near=queue();frame();
+})();
+</script></body></html>

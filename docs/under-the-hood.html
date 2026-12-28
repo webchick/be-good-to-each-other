@@ -15,8 +15,7 @@
 body { max-width: 780px; margin: 0 auto !important; padding: 28px 18px 48px; }
 .top { padding-bottom: 28px; }
 h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.15; text-wrap: balance; }
-</style>
-<style>
+/* Layout shared by the guides. */
 *{box-sizing:border-box}
 body{margin:0;line-height:1.5}
 section{padding-bottom:36px}
@@ -61,8 +60,26 @@ table{width:100%;border-collapse:collapse;font-size:.92rem}td,th{text-align:left
 #json{white-space:pre-wrap;word-break:break-word;max-height:330px;overflow:auto}
 [hidden]{display:none!important}
 @media(max-width:600px){.loop{grid-template-columns:1fr 1fr}.loop>:first-child{grid-column:1/-1}.edit{grid-template-columns:130px minmax(0,1fr);gap:14px}.edit .wide{grid-column:1/-1}.steps,.multi{grid-template-columns:minmax(0,1fr)}button{min-height:42px}.multi>:first-child{order:2}.lane{min-height:34px}}
-</style></head><body>
-<header class="top"><h1>Under the hood</h1><p>How <a href="https://github.com/webchick/be-good-to-each-other">Be Good to Each Other</a> works, with the real code and the real engine to poke at.</p></header>
+.trio { display: grid; grid-template-columns: 150px minmax(0, 1fr) 150px; gap: 20px; margin-bottom: 14px; }
+.trio .boardbox { position: relative; }
+.veil { position: absolute; inset: 0; display: grid; place-content: center; padding: 10px; text-align: center; font-weight: 600; font-size: .95rem; color: #fff; background: rgb(20 36 58 / .72); }
+.veil:empty { display: none; }
+.seatline { padding: 8px 0; border-top: 1px solid var(--border); }
+.bar { height: 6px; margin-top: 6px; border-radius: 9px; background: var(--border); }
+.bar span { display: block; height: 100%; border-radius: 9px; background: var(--primary); }
+.log { margin: 0 0 14px; padding: 0; list-style: none; font-size: .92rem; }
+.log li { padding: 5px 0; border-top: 1px solid var(--border); }
+.key { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; font-size: .9rem; }
+.key::before { content: ""; width: 12px; height: 12px; border-radius: 3px; background: var(--c); }
+.flags { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 2px 14px; margin: 0 0 14px; }
+.flags dt { font-family: var(--font-mono); font-size: .82rem; line-height: 1.8; } .flags dd { margin: 0; font-weight: 600; }
+.strip { display: block; width: 100%; height: 34px; border-radius: 6px; margin-bottom: 8px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 14px; }
+.pair canvas { width: 100%; aspect-ratio: 8 / 2; background: #14243a; border-radius: 8px; }
+@media (max-width: 600px) { .trio { grid-template-columns: 1fr 1fr; gap: 14px; } .trio > :nth-child(2) { order: 3; grid-column: 1 / -1; } .pair { gap: 12px; } }
+</style>
+/head><body>
+<header class="top"><h1>Under the hood</h1><p>How <a href="https://github.com/webchick/be-good-to-each-other">Be Good to Each Other</a> works, with the real code and the real engine to poke at. Part two is <a href="dropouts-and-weather.html">dropouts, rain and wind</a>.</p></header>
 
 <section>
 <h2>The game loop: drawing and playing run on separate clocks</h2>
@@ -90,7 +107,7 @@ function advance() {
   }
   for (const [id, bottle] of games) if (!bottle.over) share(id, bottle);
 }
-</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/client.js#L705" target="_blank" rel="noopener">public/client.js, line 705</a></p>
+</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/client.js#L705" target="_blank" rel="noopener">public/client.js, line 705</a></p>
 <p><code>owed</code> is that debt in milliseconds, and <code>STEP</code> is one tick, about 16.7 ms. The 2,000 cap stops a sleeping laptop from waking up and playing ten minutes in one go. Browsers barely run hidden tabs, so a separate timer keeps the game ticking there.</p>
 <h3>What one tick does</h3>
 <p><code>Bottle.step()</code> is a small state machine. While a capsule is falling, it counts ticks until gravity says "down one row". Holding a key repeats after 11 ticks, then every 4, the way the old console did it.</p>
@@ -105,7 +122,7 @@ function advance() {
       this.timer = 0;
       if (!this.move(0, 1)) this.lock();
     }
-  } else if (this.phase === 'burst') {</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/engine.js#L276" target="_blank" rel="noopener">public/engine.js, line 276</a></p>
+  } else if (this.phase === 'burst') {</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/engine.js#L276" target="_blank" rel="noopener">public/engine.js, line 276</a></p>
 <label><b>Speed-up:</b> after <output id="capsOut"></output> capsules<input type="range" id="caps" min="0" max="500" step="10" value="0"></label>
 <p id="gravSay" class="say" role="status"></p>
 </section>
@@ -130,7 +147,7 @@ function advance() {
 export const GERM = 0, SINGLE = 1, LEFT = 2, RIGHT = 3, BOTTOM = 4, TOP = 5, BURST = 6;
 export const cell = (kind, color) =&gt; 1 + kind * 3 + color;
 export const kindOf = (c) =&gt; Math.floor((c - 1) / 3);
-export const colorOf = (c) =&gt; (c - 1) % 3;</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/engine.js#L6" target="_blank" rel="noopener">public/engine.js, line 6</a></p>
+export const colorOf = (c) =&gt; (c - 1) % 3;</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/engine.js#L6" target="_blank" rel="noopener">public/engine.js, line 6</a></p>
 <h3>Three things worth knowing</h3>
 <p><b>The falling capsule isn't in the list.</b> It's kept separately as a position and a rotation, and <code>lock()</code> writes it into the board when it lands. That makes moving it cheap: try the new spot, and keep it if it fits.</p>
 <p><b>Nothing on screen is "moved".</b> Every frame wipes the canvas and repaints all of it from the numbers. There's no picture to get out of step with the game.</p>
@@ -147,7 +164,7 @@ export const colorOf = (c) =&gt; (c - 1) % 3;</code></pre><p class="src"><a href
     const [x, y, o, a, b] = snapshot.piece;
     for (const [cx, cy, c] of capsuleCells({ x, y, o, a, b })) drawCell(g, c, cx * s, cy * s, s, time);
   }
-  if (snapshot.wind?.[1] === 0 &amp;&amp; time) drawGust(g, w, h, s, snapshot.wind[0], time);</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/render.js#L22" target="_blank" rel="noopener">public/render.js, line 22</a></p>
+  if (snapshot.wind?.[1] === 0 &amp;&amp; time) drawGust(g, w, h, s, snapshot.wind[0], time);</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/render.js#L22" target="_blank" rel="noopener">public/render.js, line 22</a></p>
 </section>
 
 <section>
@@ -168,13 +185,13 @@ export const colorOf = (c) =&gt; (c - 1) % 3;</code></pre><p class="src"><a href
   cleared: () =&gt; [523, 659, 784, 1047].forEach((f, i) =&gt; tone(f, f, 0.22, 'triangle', i * 0.11)),
   out: () =&gt; tone(300, 90, 0.5),
 };
-</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/client.js#L81" target="_blank" rel="noopener">public/client.js, line 81</a></p>
+</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/client.js#L81" target="_blank" rel="noopener">public/client.js, line 81</a></p>
 <p>Each <code>tone()</code> slides from one pitch to another while fading out. A burst starts higher the longer your chain is.</p>
 <div class="tbl"><table><thead><tr><th>What</th><th>Where it lives</th></tr></thead><tbody>
-<tr><td>Germs, capsules, bursts</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/editions/pills/look.js#L38" target="_blank" rel="noopener">germ()</a>, <a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/editions/pills/look.js#L25" target="_blank" rel="noopener">half()</a> and <a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/editions/pills/look.js#L86" target="_blank" rel="noopener">burst()</a></td></tr>
-<tr><td>Rain streaks, wind, falling confetti</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/render.js#L22" target="_blank" rel="noopener">drawBottle()</a>, <a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/render.js#L50" target="_blank" rel="noopener">drawGust()</a> and <a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/render.js#L76" target="_blank" rel="noopener">drawParty()</a></td></tr>
-<tr><td>Cloud, umbrella, wind, sun and moon icons</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/index.html#L22" target="_blank" rel="noopener">SVG shapes inside index.html</a></td></tr>
-<tr><td>Sounds</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/client.js#L60" target="_blank" rel="noopener">tone()</a> and <a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/client.js#L81" target="_blank" rel="noopener">the list of sounds</a></td></tr>
+<tr><td>Germs, capsules, bursts</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/editions/pills/look.js#L38" target="_blank" rel="noopener">germ()</a>, <a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/editions/pills/look.js#L25" target="_blank" rel="noopener">half()</a> and <a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/editions/pills/look.js#L86" target="_blank" rel="noopener">burst()</a></td></tr>
+<tr><td>Rain streaks, wind, falling confetti</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/render.js#L22" target="_blank" rel="noopener">drawBottle()</a>, <a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/render.js#L50" target="_blank" rel="noopener">drawGust()</a> and <a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/render.js#L76" target="_blank" rel="noopener">drawParty()</a></td></tr>
+<tr><td>Cloud, umbrella, wind, sun and moon icons</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/index.html#L22" target="_blank" rel="noopener">SVG shapes inside index.html</a></td></tr>
+<tr><td>Sounds</td><td><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/client.js#L60" target="_blank" rel="noopener">tone()</a> and <a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/client.js#L81" target="_blank" rel="noopener">the list of sounds</a></td></tr>
 <tr><td>The browser tab icon</td><td><code>editions/pills/icon.svg</code>, the one actual picture</td></tr>
 </tbody></table></div>
 <p style="margin-top:14px">Storm clouds is the same game with a different <code>look.js</code>, which is why a new edition doesn't need an artist's folder.</p>
@@ -193,7 +210,7 @@ export const colorOf = (c) =&gt; (c - 1) % 3;</code></pre><p class="src"><a href
     if (kind === GERM) {
       this.germs--;
       this.score += germPoints(++this.popped, this.speed);
-    }</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/engine.js#L319" target="_blank" rel="noopener">public/engine.js, line 319</a></p></template>
+    }</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/engine.js#L319" target="_blank" rel="noopener">public/engine.js, line 319</a></p></template>
 <template data-step="The total rides along"><p>There's no "I scored" message. Your running total is just one field in the board snapshot you already send.</p><pre tabindex="0"><code>snapshot() {
   const p = this.piece;
   return {
@@ -206,14 +223,14 @@ export const colorOf = (c) =&gt; (c - 1) % 3;</code></pre><p class="src"><a href
    <i> // Which way the wind will blow, and in how many pieces. 0 means it's blowing now.</i>
     ...(this.challenges.has('wind') &amp;&amp; { wind: [this.windDir, this.phase === 'gust' ? 0 : this.windIn()] }),
   };
-}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/engine.js#L376" target="_blank" rel="noopener">public/engine.js, line 376</a></p></template>
+}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/engine.js#L376" target="_blank" rel="noopener">public/engine.js, line 376</a></p></template>
 <template data-step="The server keeps the latest"><p>For every snapshot, the server checks its shape, then notes your germs and score. By the end of the round it already knows your total.</p><pre tabindex="0"><code>} else if (message.t === 'board') {
   const snapshot = cleanSnapshot(message.snapshot, rules);
   if (!snapshot) return;
   seat.germs = snapshot.germs;
   seat.score = snapshot.score;
   const text = JSON.stringify({ t: 'board', seat: seat.id, snapshot });
-  for (const other of room.members) if (other !== socket &amp;&amp; other.readyState === 1) other.send(text);</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/server.js#L460" target="_blank" rel="noopener">server.js, line 460</a></p></template>
+  for (const other of room.members) if (other !== socket &amp;&amp; other.readyState === 1) other.send(text);</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/server.js#L465" target="_blank" rel="noopener">server.js, line 465</a></p></template>
 <template data-step="Your round ends"><p>Your page says "end", with no score in it. The server uses the last total it noted, and calls <code>record()</code>.</p><pre tabindex="0"><code>end(seat, how) {
   if (seat.status !== 'playing') return;
   if (how === 'cleared') {
@@ -224,23 +241,23 @@ export const colorOf = (c) =&gt; (c - 1) % 3;</code></pre><p class="src"><a href
   seat.status = how === 'out' &amp;&amp; seat.place ? 'survived' : how;
   this.record(seat, this);
   this.update();
-}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/server.js#L227" target="_blank" rel="noopener">server.js, line 227</a></p></template>
+}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/server.js#L236" target="_blank" rel="noopener">server.js, line 236</a></p></template>
 <template data-step="Is it possible?"><p>It skips scores from players without a board key, zeros, rounds that were too short, and totals that can't come from that many germs.</p><pre tabindex="0"><code>export function believable({ score, speed, popped }) {
   let most = 0;
   for (let nth = 1; nth &lt;= popped; nth++) most += germPoints(nth, speed);<i> // all in one move</i>
   return score % germPoints(1, speed) === 0 &amp;&amp; score &gt;= popped * germPoints(1, speed) &amp;&amp; score &lt;= most;
-}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/server.js#L76" target="_blank" rel="noopener">server.js, line 76</a></p></template>
+}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/server.js#L76" target="_blank" rel="noopener">server.js, line 76</a></p></template>
 <template data-step="Save it"><p>One row in Postgres. The random id means that if the connection drops and it tries again, you can't be saved twice.</p><pre tabindex="0"><code>async function save(id, board, { name, score, level, speed, challenges }) {
  <i> // The id makes a retry harmless if the first try did get through.</i>
   await query(
     'INSERT INTO scores (id, edition, name, score, level, speed, challenges, board) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING',
     [id, edition, name, score, level, speed, challenges, board],
-  );</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/scores.js#L58" target="_blank" rel="noopener">scores.js, line 58</a></p></template>
+  );</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/scores.js#L58" target="_blank" rel="noopener">scores.js, line 58</a></p></template>
 <template data-step="Where did you land?"><p>Your rank is one more than the number of better scores. Ties go to whoever got there first. The answer returns to your page as a <code>scored</code> message, which shows "New family high score!"</p><pre tabindex="0"><code>  `SELECT count(*)::int + 1 AS rank FROM scores, (SELECT at FROM scores WHERE id = $1) mine
    WHERE edition = $2 AND board = $4 AND id &lt;&gt; $1 AND (score &gt; $3 OR (score = $3 AND scores.at &lt;= mine.at))`,
   [id, edition, score, board],
 );
-return rows[0].rank;</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/scores.js#L65" target="_blank" rel="noopener">scores.js, line 65</a></p></template>
+return rows[0].rank;</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/scores.js#L65" target="_blank" rel="noopener">scores.js, line 65</a></p></template>
 <div class="steps"><nav id="scoreNav" aria-label="Steps"></nav><div id="scorePane"></div></div>
 </section>
 
@@ -265,7 +282,7 @@ return rows[0].rank;</code></pre><p class="src"><a href="https://github.com/webc
   if (text === last?.text) return;
   lastSent.set(id, { text, at });
   send({ t: 'board', seat: id, snapshot });
-}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/public/client.js#L201" target="_blank" rel="noopener">public/client.js, line 201</a></p>
+}</code></pre><p class="src"><a href="https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/public/client.js#L201" target="_blank" rel="noopener">public/client.js, line 201</a></p>
 </section>
 
 <script>
@@ -907,7 +924,7 @@ const LOG=[
 {"from":"Cy","to":["server"],"bytes":32,"m":{"t":"end","seat":2,"how":"out"}},
 {"from":"server","to":["Ada","Cy"],"bytes":516,"m":{"t":"room","code":"JQZT","startsIn":null,"decidesIn":null,"winner":{"id":1,"name":"Ada"},"starters":2,"solo":false,"phase":"lobby","paused":false,"seats":[{"id":1,"owner":1,"away":false,"name":"Ada","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"cleared","place":1,"wins":1,"germs":0,"score":1600},{"id":2,"owner":2,"away":false,"name":"Cy","level":0,"speed":1,"faster":true,"rain":true,"challenges":[],"ready":false,"status":"out","place":null,"wins":0,"germs":4,"score":0}]}}
 ]
-;const REPO='https://github.com/webchick/be-good-to-each-other/blob/f24c33f4ce0eacf41b13026f44a89b03c9cd3d5a/';
+;const REPO='https://github.com/webchick/be-good-to-each-other/blob/f826941c669112944ba03d3ddeff3b521e6b45c0/';
 const $=id=>document.getElementById(id);const engine=createEngine(rules),{Bottle}=engine;const calm=matchMedia('(prefers-reduced-motion: reduce)');
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
 /** A theme color as a canvas can use it. */
@@ -979,27 +996,27 @@ function showScore(i){const s=SCORE[i];[...$('scoreNav').children].forEach((b,j)
 
 /* wire */
 const NOTES=[
-  ["Ada opens a room. There's no code in the message, so the server makes one up. The key says which high score board counts.", "server.js", 389, "join()"],
+  ["Ada opens a room. There's no code in the message, so the server makes one up. The key says which high score board counts.", "server.js", 396, "join()"],
   ["You're connection number 1. Pages use this to tell which seats are theirs.", "public/client.js", 127, "receive()"],
   ["The whole room, every time anything changes. Sending everything beats sending changes: a page that missed something is right again at the next one.", "public/client.js", 250, "updateRoom()"],
-  ["Cy joins with Ada's code. No board key, so Cy's score won't be saved.", "server.js", 389, "join()"],
+  ["Cy joins with Ada's code. No board key, so Cy's score won't be saved.", "server.js", 396, "join()"],
   ["Cy is connection number 2.", "public/client.js", 127, "receive()"],
   ["Now there are two seats, and both pages get the same picture.", "public/client.js", 250, "updateRoom()"],
-  ["Ada presses \"I'm ready\". Name, level, speed and rain all use this same message.", "server.js", 432, "handle()"],
+  ["Ada presses \"I'm ready\". Name, level, speed and rain all use this same message.", "server.js", 439, "handle()"],
   ["Ada shows as ready. startsIn stays empty because it takes two ready players to start the 30-second clock.", "public/client.js", 250, "updateRoom()"],
-  ["Cy is ready too, so that's everyone.", "server.js", 432, "handle()"],
-  ["The phase flips to playing. Fun find from this recording: this one goes out twice, once from starting the round and once from handling \"set\". It's harmless, just a bit chatty.", "public/client.js", 250, "updateRoom()"],
+  ["Cy is ready too, so that's everyone.", "server.js", 439, "handle()"],
+  ["The phase flips to playing. Making this page showed that it used to go out twice, which is now fixed.", "public/client.js", 250, "updateRoom()"],
   ["One number starts the round. Both pages build the same pieces from it, count down from 3, and play.", "public/client.js", 173, "startRound()"],
-  ["Ada's board. The long string is the 128 cells, piece is the falling capsule, and next is what's coming. This is most of the traffic.", "server.js", 432, "handle()"],
+  ["Ada's board. The long string is the 128 cells, piece is the falling capsule, and next is what's coming. This is most of the traffic.", "server.js", 439, "handle()"],
   ["The server checks it and passes it on to everyone but Ada.", "public/client.js", 127, "receive()"],
-  ["Ada cleared two lines, red and blue. The page doesn't choose a victim, it just reports.", "server.js", 220, "rain()"],
+  ["Ada cleared two lines, red and blue. The page doesn't choose a victim, it just reports.", "server.js", 229, "rain()"],
   ["The server picked Cy, the only other player. Everyone hears about it, but only Cy's page adds the rain, once Cy's turn is over.", "public/client.js", 127, "receive()"],
-  ["Ada's final board: 0 germs left, 1,600 points.", "server.js", 432, "handle()"],
+  ["Ada's final board: 0 germs left, 1,600 points.", "server.js", 439, "handle()"],
   ["Passed on to Cy.", "public/client.js", 127, "receive()"],
-  ["Ada's page says it's done. Notice there's no score in here.", "server.js", 227, "end()"],
+  ["Ada's page says it's done. Notice there's no score in here.", "server.js", 236, "end()"],
   ["Ada has won, but the phase is still playing because Cy is still going.", "public/client.js", 250, "updateRoom()"],
   ["Ada's score reached the board, in first place. Only Ada is told.", "public/client.js", 377, "showRank()"],
-  ["Cy is out.", "server.js", 227, "end()"],
+  ["Cy is out.", "server.js", 236, "end()"],
   ["Nobody's left playing, so the room is back to the lobby. Both pages see the phase change and show the results.", "public/client.js", 320, "updateResults()"],
 ];
 let at=0;LOG.forEach((m,i)=>{const b=el('button',undefined,'lane');const left=m.from==='Ada'||m.to.includes('Ada'),right=m.from==='Cy'||m.to.includes('Cy');const L=el('span',left?(m.from==='Ada'?`${m.m.t} →`:`← ${m.m.t}`):'\u00a0'),R=el('span',right?(m.from==='Cy'?`← ${m.m.t}`:`${m.m.t} →`):'\u00a0');if(left)L.className='on '+(m.from==='Ada'?'r':'l');if(right)R.className='on '+(m.from==='Cy'?'l':'r');b.append(L,R);b.setAttribute('aria-label',`${m.from} to ${m.to.join(' and ')}: ${m.m.t}`);b.onclick=()=>show(i);$('wire').append(b);});
